@@ -9,6 +9,7 @@ struct YouTubeView: View {
     @StateObject private var np = NowPlayingController.shared
     @StateObject private var settings = SettingsManager.shared
     @StateObject private var artHover = MediaHoverState()
+    @StateObject private var miniPlayer = MiniPlayerManager.shared
 
     var body: some View {
         HStack(spacing: 16) {
@@ -106,8 +107,8 @@ struct YouTubeView: View {
                         }
                     }
 
-                    // Media controls
-                    HStack(spacing: 16) {
+                    // Media controls + Mini Player (PiP) button
+                    HStack(spacing: 14) {
                         MediaControlButton(systemName: "backward.fill", size: 14) {
                             np.previousTrack()
                         }
@@ -121,6 +122,17 @@ struct YouTubeView: View {
                         MediaControlButton(systemName: "forward.fill", size: 14) {
                             np.nextTrack()
                         }
+
+                        Spacer(minLength: 4)
+
+                        MediaControlButton(
+                            systemName: miniPlayer.isOpen ? "pip.exit" : "pip.enter",
+                            size: 13.5,
+                            isActive: miniPlayer.isOpen
+                        ) {
+                            miniPlayer.toggleFromNowPlaying()
+                        }
+                        .help(miniPlayer.isOpen ? "Close Mini Player" : "Open Mini Player (PiP)")
                     }
                     .padding(.top, 2)
                 }
@@ -154,6 +166,7 @@ private struct MediaControlButton: View {
     let systemName: String
     let size: CGFloat
     var isPrimary: Bool = false
+    var isActive: Bool = false
     let action: () -> Void
 
     @StateObject private var state = MediaHoverState()
@@ -164,11 +177,11 @@ private struct MediaControlButton: View {
         } label: {
             Image(systemName: systemName)
                 .font(.system(size: size, weight: .semibold))
-                .foregroundStyle(.white.opacity(isPrimary ? 1.0 : (state.isHovered ? 1.0 : 0.8)))
+                .foregroundStyle(isActive ? .blue : .white.opacity(isPrimary ? 1.0 : (state.isHovered ? 1.0 : 0.8)))
                 .frame(width: isPrimary ? 40 : 32, height: isPrimary ? 40 : 32)
                 .background(
                     Circle()
-                        .fill(Color.white.opacity(isPrimary ? (state.isHovered ? 0.22 : 0.14) : (state.isHovered ? 0.14 : 0.0)))
+                        .fill(isActive ? Color.blue.opacity(0.2) : Color.white.opacity(isPrimary ? (state.isHovered ? 0.22 : 0.14) : (state.isHovered ? 0.14 : 0.0)))
                 )
                 .contentShape(Circle())
                 .scaleEffect(state.isHovered ? 1.08 : 1.0)

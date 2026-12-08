@@ -1,0 +1,352 @@
+import AppKit
+import Combine
+import SwiftUI
+import WebKit
+
+final class MiniPlayerPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
+@MainActor
+final class MiniPlayerManager: ObservableObject {
+    static let shared = MiniPlayerManager()
+
+    @Published var isOpen: Bool = false
+    @Published var currentURL: URL?
+    @Published var videoTitle: String = "Mini Player"
+    @Published var isAlwaysOnTop: Bool = true {
+        didSet {
+            panel?.level = isAlwaysOnTop ? .floating : .normal
+        }
+    }
+
+    private var panel: MiniPlayerPanel?
+
+    private init() {}
+
+    func toggleFromNowPlaying() {
+        if isOpen, let panel, panel.isVisible {
+            close()
+            return
+        }
+
+        SettingsManager.shared.performHaptic(.alignment)
+        let title = NowPlayingController.shared.title
+        let elapsed = Int(NowPlayingController.shared.elapsedTime)
+        videoTitle = title.isEmpty ? "Mini Player" : title
+
+        // Try to detect the active YouTube URL from running browsers
+        Task.detached(priority: .userInitiated) {
+            let detectedURL = Self.detectBrowserYouTubeURL()
+            await MainActor.run {
+                if let urlStr = detectedURL, let embedURL = Self.makeYouTubeEmbedURL(from: urlStr, startSeconds: elapsed) {
+                    // Pause browser playback so audio doesn't double-play
+                    if NowPlayingController.shared.isPlaying {
+                        NowPlayingController.shared.pause()
+                    }
+                    self.open(url: embedURL)
+                } else if let urlStr = detectedURL, let rawURL = URL(string: urlStr) {
+                    self.open(url: rawURL)
+                } else if !title.isEmpty,
+                          let q = title.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+                          let searchURL = URL(string: "https://m.youtube.com/results?search_query=\(q)") {
+                    self.open(url: searchURL)
+                } else if let home = URL(string: "https://m.youtube.com") {
+                    self.open(url: home)
+                }
+            }
+        }
+    }
+
+    func open(url: URL) {
+        currentURL = url
+
+        if let panel {
+            panel.orderFrontRegardless()
+            isOpen = true
+            return
+        }
+
+        let width: CGFloat = 384
+        let height: CGFloat = 216
+        let screen = NSScreen.main ?? NSScreen.screens.first
+        let originX = (screen?.visibleFrame.maxX ?? 1200) - width - 24
+        let originY = (screen?.visibleFrame.minY ?? 100) + 24
+
+        let p = MiniPlayerPanel(
+            contentRect: NSRect(x: originX, y: originY, width: width, height: height),
+            styleMask: [.borderless, .resizable, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        p.isFloatingPanel = true
+        p.isOpaque = false
+        p.backgroundColor = .clear
+        p.hasShadow = true
+        p.isMovableByWindowBackground = true
+        p.level = isAlwaysOnTop ? .floating : .normal
+        p.minSize = NSSize(width: 260, height: 150)
+        p.aspectRatio = NSSize(width: 16, height: 9)
+        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        p.isReleasedWhenClosed = false
+        p.contentView = NSHostingView(rootView: MiniPlayerView())
+        p.orderFrontRegardless()
+
+        self.panel = p
+        self.isOpen = true
+    }
+
+    func setSize(width: CGFloat) {
+        guard let panel else { return }
+        let height = round(width * 9.0 / 16.0)
+        var frame = panel.frame
+        let deltaY = height - frame.height
+        frame.origin.y -= deltaY
+        frame.size = NSSize(width: width, height: height)
+        panel.animator().setFrame(frame, display: true)
+    }
+
+    func close() {
+        panel?.orderOut(nil)
+        currentURL = nil
+        isOpen = false
+    }
+
+    // MARK: - Browser YouTube URL Detection
+
+    private nonisolated static func detectBrowserYouTubeURL() -> String? {
+        let scripts: [(app: String, script: String)] = [
+            ("Google Chrome", """
+                tell application "System Events"
+                    if not (exists process "Google Chrome") then return ""
+                end tell
+                tell application "Google Chrome"
+                    repeat with w in windows
+                        repeat with t in tabs of w
+                            set u to URL of t
+                            if u contains "youtube.com/watch" or u contains "youtu.be/" or u contains "youtube.com/shorts/" then
+                                return u
+                            end if
+                        end repeat
+                    end repeat
+                    return ""
+                end tell
+            """),
+            ("Safari", """
+                tell application "System Events"
+                    if not (exists process "Safari") then return ""
+                end tell
+                tell application "Safari"
+                    repeat with w in windows
+                        repeat with t in tabs of w
+                            set u to URL of t
+                            if u contains "youtube.com/watch" or u contains "youtu.be/" or u contains "youtube.com/shorts/" then
+                                return u
+                            end if
+                        end repeat
+                    end repeat
+                    return ""
+                end tell
+            """),
+            ("Arc", """
+                tell application "System Events"
+                    if not (exists process "Arc") then return ""
+                end tell
+                tell application "Arc"
+                    repeat with w in windows
+                        repeat with t in tabs of w
+                            set u to URL of t
+                            if u contains "youtube.com/watch" or u contains "youtu.be/" or u contains "youtube.com/shorts/" then
+                                return u
+                            end if
+                        end repeat
+                    end repeat
+                    return ""
+                end tell
+            """),
+            ("Brave Browser", """
+                tell application "System Events"
+                    if not (exists process "Brave Browser") then return ""
+                end tell
+                tell application "Brave Browser"
+                    repeat with w in windows
+                        repeat with t in tabs of w
+                            set u to URL of t
+                            if u contains "youtube.com/watch" or u contains "youtu.be/" or u contains "youtube.com/shorts/" then
+                                return u
+                            end if
+                        end repeat
+                    end repeat
+                    return ""
+                end tell
+            """)
+        ]
+
+        for item in scripts {
+            if let result = runAppleScript(item.script), !result.isEmpty {
+                return result
+            }
+        }
+        return nil
+    }
+
+    private nonisolated static func runAppleScript(_ source: String) -> String? {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        proc.arguments = ["-e", source]
+        let out = Pipe()
+        proc.standardOutput = out
+        proc.standardError = Pipe()
+        do {
+            try proc.run()
+            proc.waitUntilExit()
+            let data = out.fileHandleForReading.readDataToEndOfFile()
+            return String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        } catch {
+            return nil
+        }
+    }
+
+    nonisolated static func makeYouTubeEmbedURL(from urlString: String, startSeconds: Int) -> URL? {
+        guard let url = URL(string: urlString) else { return nil }
+        var videoID: String?
+
+        if let host = url.host, host.contains("youtu.be") {
+            videoID = url.pathComponents.dropFirst().first
+        } else if url.path.contains("/shorts/") {
+            videoID = url.pathComponents.last
+        } else if let comps = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            videoID = comps.queryItems?.first(where: { $0.name == "v" })?.value
+        }
+
+        guard let id = videoID, !id.isEmpty else { return nil }
+        let start = max(0, startSeconds)
+        return URL(string: "https://www.youtube.com/embed/\(id)?autoplay=1&start=\(start)&rel=0&modestbranding=1")
+    }
+}
+
+// MARK: - Mini Player SwiftUI View
+
+private final class MiniPlayerHoverState: ObservableObject {
+    @Published var isHovering = false
+}
+
+struct MiniPlayerView: View {
+    @StateObject private var manager = MiniPlayerManager.shared
+    @StateObject private var hover = MiniPlayerHoverState()
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Color.black
+
+            if let url = manager.currentURL {
+                MiniWebView(url: url)
+            } else {
+                ProgressView()
+                    .tint(.white)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+
+            // Sleek overlay bar on hover (drag handle + size presets + pin + close)
+            if hover.isHovering {
+                HStack(spacing: 8) {
+                    Text(manager.videoTitle)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+
+                    Spacer()
+
+                    // Size presets: S / M / L
+                    HStack(spacing: 4) {
+                        sizeButton("S", width: 320)
+                        sizeButton("M", width: 420)
+                        sizeButton("L", width: 560)
+                    }
+
+                    // Always-on-top toggle
+                    Button {
+                        manager.isAlwaysOnTop.toggle()
+                    } label: {
+                        Image(systemName: manager.isAlwaysOnTop ? "pin.fill" : "pin")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(manager.isAlwaysOnTop ? .blue : .white.opacity(0.85))
+                            .frame(width: 22, height: 22)
+                            .background(Circle().fill(Color.black.opacity(0.55)))
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(NotchPressButtonStyle())
+                    .help("Always on top")
+
+                    // Close button
+                    Button {
+                        manager.close()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 22, height: 22)
+                            .background(Circle().fill(Color.red.opacity(0.8)))
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(NotchPressButtonStyle())
+                    .help("Close Mini Player")
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(
+                    LinearGradient(
+                        colors: [Color.black.opacity(0.85), Color.black.opacity(0.0)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .transition(.opacity)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Color.white.opacity(0.16), lineWidth: 1)
+        )
+        .onHover { hovering in
+            withAnimation(.easeInOut(duration: 0.16)) {
+                hover.isHovering = hovering
+            }
+        }
+    }
+
+    private func sizeButton(_ label: String, width: CGFloat) -> some View {
+        Button {
+            manager.setSize(width: width)
+        } label: {
+            Text(label)
+                .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                .foregroundStyle(.white.opacity(0.9))
+                .frame(width: 20, height: 20)
+                .background(Circle().fill(Color.black.opacity(0.55)))
+                .contentShape(Circle())
+        }
+        .buttonStyle(NotchPressButtonStyle())
+    }
+}
+
+private struct MiniWebView: NSViewRepresentable {
+    let url: URL
+
+    func makeNSView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.mediaTypesRequiringUserActionForPlayback = []
+        let webView = WKWebView(frame: .zero, configuration: config)
+        webView.setValue(false, forKey: "drawsBackground")
+        webView.load(URLRequest(url: url))
+        return webView
+    }
+
+    func updateNSView(_ webView: WKWebView, context: Context) {
+        if webView.url != url {
+            webView.load(URLRequest(url: url))
+        }
+    }
+}
