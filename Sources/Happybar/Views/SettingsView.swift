@@ -1,0 +1,471 @@
+import AppKit
+import SwiftUI
+
+enum SettingsSection: String, CaseIterable, Identifiable {
+    case general = "General"
+    case media = "Media & Live"
+    case shortcuts = "Shortcuts"
+    case about = "About"
+
+    var id: String { rawValue }
+
+    var icon: String {
+        switch self {
+        case .general: return "slider.horizontal.3"
+        case .media: return "waveform"
+        case .shortcuts: return "command"
+        case .about: return "sparkles"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .general: return .blue
+        case .media: return .pink
+        case .shortcuts: return .purple
+        case .about: return .orange
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .general: return "Notch behavior, timing, and startup"
+        case .media: return "YouTube Live Activity, sneak peek & visualizer"
+        case .shortcuts: return "Global hotkeys and quick commands"
+        case .about: return "Version info and maintenance"
+        }
+    }
+}
+
+private final class SettingsNavState: ObservableObject {
+    @Published var selected: SettingsSection = .general
+}
+
+struct SettingsView: View {
+    @StateObject private var settings = SettingsManager.shared
+    @StateObject private var nav = SettingsNavState()
+
+    var body: some View {
+        HStack(spacing: 0) {
+            sidebar
+            Divider().background(Color.white.opacity(0.08))
+            detailPane
+        }
+        .frame(width: 650, height: 450)
+        .background(Color(NSColor.windowBackgroundColor))
+    }
+
+    // MARK: - Sidebar
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [Color.blue, Color.purple],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .frame(width: 32, height: 32)
+                    Image(systemName: "rectangle.topthird.inset.filled")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Happybar")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(.primary)
+                    Text("Notch Utility")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 16)
+            .padding(.bottom, 12)
+
+            ForEach(SettingsSection.allCases) { section in
+                let isSelected = nav.selected == section
+                Button {
+                    nav.selected = section
+                } label: {
+                    HStack(spacing: 10) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(section.tint.opacity(isSelected ? 1.0 : 0.2))
+                                .frame(width: 24, height: 24)
+                            Image(systemName: section.icon)
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(isSelected ? .white : section.tint)
+                        }
+                        Text(section.rawValue)
+                            .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
+                            .foregroundStyle(isSelected ? .primary : .secondary)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(isSelected ? Color.white.opacity(0.1) : Color.clear)
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+
+            Spacer()
+
+            Text("v1.0.0")
+                .font(.system(size: 10.5, design: .monospaced))
+                .foregroundStyle(.tertiary)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 14)
+        }
+        .padding(.horizontal, 10)
+        .frame(width: 185)
+        .background(Color.black.opacity(0.18))
+    }
+
+    // MARK: - Detail Pane
+
+    private var detailPane: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(nav.selected.rawValue)
+                        .font(.system(size: 20, weight: .bold))
+                    Text(nav.selected.subtitle)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.bottom, 2)
+
+                switch nav.selected {
+                case .general:
+                    generalContent
+                case .media:
+                    mediaContent
+                case .shortcuts:
+                    shortcutsContent
+                case .about:
+                    aboutContent
+                }
+            }
+            .padding(24)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    // MARK: - General
+
+    private var generalContent: some View {
+        VStack(spacing: 14) {
+            SettingsCard(title: "Notch Interaction") {
+                ToggleRow(
+                    title: "Open on mouse hover",
+                    subtitle: "Automatically expand when moving cursor to the notch",
+                    isOn: $settings.openOnHover
+                )
+                Divider().opacity(0.35)
+                SliderRow(
+                    title: "Hover open delay",
+                    valueText: String(format: "%.2fs", settings.hoverOpenDelay),
+                    value: $settings.hoverOpenDelay,
+                    range: 0.0...0.5,
+                    step: 0.05
+                )
+                .disabled(!settings.openOnHover)
+                .opacity(settings.openOnHover ? 1.0 : 0.45)
+                Divider().opacity(0.35)
+                SliderRow(
+                    title: "Auto-close delay",
+                    valueText: String(format: "%.2fs", settings.hoverCloseDelay),
+                    value: $settings.hoverCloseDelay,
+                    range: 0.15...1.5,
+                    step: 0.05
+                )
+            }
+
+            SettingsCard(title: "Appearance & System") {
+                ToggleRow(
+                    title: "Haptic feedback",
+                    subtitle: "Subtle trackpad tap when opening or pressing controls",
+                    isOn: $settings.enableHaptics
+                )
+                Divider().opacity(0.35)
+                ToggleRow(
+                    title: "Show Battery in header",
+                    subtitle: "Display battery percentage and charging status",
+                    isOn: $settings.showBatteryInHeader
+                )
+                Divider().opacity(0.35)
+                ToggleRow(
+                    title: "Show Menu Bar icon",
+                    subtitle: "Quick access menu in the macOS top bar",
+                    isOn: $settings.showMenuBarIcon
+                )
+                Divider().opacity(0.35)
+                ToggleRow(
+                    title: "Hide in Fullscreen",
+                    subtitle: "Automatically hide notch over fullscreen videos and apps",
+                    isOn: $settings.hideInFullscreen
+                )
+                Divider().opacity(0.35)
+                ToggleRow(
+                    title: "Launch at login",
+                    subtitle: "Start Happybar automatically when you log in",
+                    isOn: $settings.launchAtLogin
+                )
+            }
+        }
+    }
+
+    // MARK: - Media & Live Activity
+
+    private var mediaContent: some View {
+        VStack(spacing: 14) {
+            SettingsCard(title: "When Not Hovering") {
+                ToggleRow(
+                    title: "Live Activity in collapsed notch",
+                    subtitle: "Show mini album art & audio visualizer while YouTube/Music plays",
+                    isOn: $settings.showLiveActivity
+                )
+                Divider().opacity(0.35)
+                ToggleRow(
+                    title: "Sneak Peek on track change",
+                    subtitle: "Briefly display the new song title for 3 seconds",
+                    isOn: $settings.showSneakPeek
+                )
+                Divider().opacity(0.35)
+                ToggleRow(
+                    title: "Album art ambient glow",
+                    subtitle: "Soft colored glow behind artwork in the Media tab",
+                    isOn: $settings.showAlbumArtGlow
+                )
+            }
+
+            SettingsCard(title: "Audio Visualizer Style") {
+                HStack(spacing: 14) {
+                    Picker("", selection: $settings.visualizerColorMode) {
+                        ForEach(VisualizerColorMode.allCases) { mode in
+                            Text(mode.rawValue).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+
+                    HStack(spacing: 8) {
+                        AudioVisualizerView(
+                            isPlaying: true,
+                            colorMode: settings.visualizerColorMode,
+                            barCount: 5
+                        )
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.black))
+                }
+            }
+        }
+    }
+
+    // MARK: - Shortcuts
+
+    private var shortcutsContent: some View {
+        VStack(spacing: 14) {
+            SettingsCard(title: "Global Hotkeys") {
+                ToggleRow(
+                    title: "Enable global keyboard shortcuts",
+                    subtitle: "Control Happybar from any app",
+                    isOn: $settings.enableGlobalShortcut
+                )
+            }
+
+            SettingsCard(title: "Command Reference") {
+                ShortcutRow(title: "Toggle Notch Open / Close", keys: ["⌥", "Space"])
+                Divider().opacity(0.35)
+                ShortcutRow(title: "YouTube & Media", keys: ["⌥", "1"])
+                Divider().opacity(0.35)
+                ShortcutRow(title: "File Shelf", keys: ["⌥", "2"])
+                Divider().opacity(0.35)
+                ShortcutRow(title: "Clipboard History", keys: ["⌥", "3"])
+                Divider().opacity(0.35)
+                ShortcutRow(title: "Recent Downloads", keys: ["⌥", "4"])
+                Divider().opacity(0.35)
+                ShortcutRow(title: "AirDrop", keys: ["⌥", "5"])
+                Divider().opacity(0.35)
+                ShortcutRow(title: "Open Settings", keys: ["⌘", ","])
+                Divider().opacity(0.35)
+                ShortcutRow(title: "Close Notch", keys: ["Esc"])
+            }
+        }
+    }
+
+    // MARK: - About
+
+    private var aboutContent: some View {
+        VStack(spacing: 14) {
+            SettingsCard(title: "Happybar") {
+                HStack(spacing: 14) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: [Color.blue, Color.purple],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                            .frame(width: 48, height: 48)
+                        Image(systemName: "rectangle.topthird.inset.filled")
+                            .font(.system(size: 22, weight: .semibold))
+                            .foregroundStyle(.white)
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Happybar 1.0.0")
+                            .font(.system(size: 14, weight: .semibold))
+                        Text("Notch utility for macOS — Media, File Shelf, Clipboard & Downloads.")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            SettingsCard(title: "Quick Actions") {
+                HStack(spacing: 10) {
+                    Button("Open Downloads Folder") {
+                        let url = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+                        if let url { NSWorkspace.shared.open(url) }
+                    }
+                    .buttonStyle(.bordered)
+
+                    Spacer()
+
+                    Button("Reset Defaults") {
+                        settings.openOnHover = true
+                        settings.hoverOpenDelay = 0.12
+                        settings.hoverCloseDelay = 0.45
+                        settings.enableHaptics = true
+                        settings.showMenuBarIcon = true
+                        settings.showBatteryInHeader = true
+                        settings.hideInFullscreen = false
+                        settings.showLiveActivity = true
+                        settings.showSneakPeek = true
+                        settings.showAlbumArtGlow = true
+                        settings.visualizerColorMode = .rainbow
+                        settings.enableGlobalShortcut = true
+                        settings.performHaptic(.generic)
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Reusable Setting Components
+
+private struct SettingsCard<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title.uppercased())
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .padding(.leading, 4)
+
+            VStack(alignment: .leading, spacing: 10) {
+                content()
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color.white.opacity(0.05))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(Color.white.opacity(0.08), lineWidth: 0.8)
+                    )
+            )
+        }
+    }
+}
+
+private struct ToggleRow: View {
+    let title: String
+    let subtitle: String
+    @Binding var isOn: Bool
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 13, weight: .medium))
+                Text(subtitle)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Toggle("", isOn: $isOn)
+                .toggleStyle(.switch)
+                .labelsHidden()
+        }
+    }
+}
+
+private struct SliderRow: View {
+    let title: String
+    let valueText: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(title)
+                .font(.system(size: 13, weight: .medium))
+            Spacer()
+            Slider(value: $value, in: range, step: step)
+                .frame(width: 150)
+            Text(valueText)
+                .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .frame(width: 44, alignment: .trailing)
+        }
+    }
+}
+
+private struct ShortcutRow: View {
+    let title: String
+    let keys: [String]
+
+    var body: some View {
+        HStack {
+            Text(title)
+                .font(.system(size: 12.5))
+            Spacer()
+            HStack(spacing: 4) {
+                ForEach(keys, id: \.self) { key in
+                    Text(key)
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .fill(Color.white.opacity(0.1))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                        .stroke(Color.white.opacity(0.14), lineWidth: 0.7)
+                                )
+                        )
+                }
+            }
+        }
+    }
+}

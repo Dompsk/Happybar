@@ -1,0 +1,289 @@
+import AppKit
+import Combine
+import SwiftUI
+
+final class NotchPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var panel: NotchPanel?
+    private var settingsWindow: NSWindow?
+    private var statusItem: NSStatusItem?
+    private var cancellables = Set<AnyCancellable>()
+    private var globalKeyMonitor: Any?
+    private var localKeyMonitor: Any?
+
+    // Fixed panel size large enough for expanded states so SwiftUI animates smoothly without AppKit frame jitter
+    private let panelWidth: CGFloat = 800
+    private let panelHeight: CGFloat = 490
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+
+        setupNotchPanel()
+        setupStatusItem()
+        setupKeyboardMonitors()
+        observeScreenChanges()
+        observeSettings()
+    }
+
+    // MARK: - Notch Panel
+
+    private func setupNotchPanel() {
+        let panel = NotchPanel(
+            contentRect: NSRect(x: 0, y: 0, width: panelWidth, height: panelHeight),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isFloatingPanel = true
+        panel.isOpaque = false
+        panel.titleVisibility = .hidden
+        panel.titlebarAppearsTransparent = true
+        panel.backgroundColor = .clear
+        panel.isMovable = false
+        panel.level = .mainMenu + 3
+        panel.hasShadow = false
+        panel.isReleasedWhenClosed = false
+        panel.acceptsMouseMovedEvents = true
+        panel.becomesKeyOnlyIfNeeded = true
+        applyFullscreenBehavior(to: panel)
+
+        let rootView = ContentView(openSettingsAction: { [weak self] in
+            self?.openSettings()
+        })
+        let hostingView = NSHostingView(rootView: rootView)
+        hostingView.frame = NSRect(x: 0, y: 0, width: panelWidth, height: panelHeight)
+        panel.contentView = hostingView
+
+        positionPanel(panel)
+        panel.orderFrontRegardless()
+        self.panel = panel
+    }
+
+    private func applyFullscreenBehavior(to panel: NSPanel) {
+        if SettingsManager.shared.hideInFullscreen {
+            panel.collectionBehavior = [.stationary, .canJoinAllSpaces, .ignoresCycle]
+        } else {
+            panel.collectionBehavior = [.fullScreenAuxiliary, .stationary, .canJoinAllSpaces, .ignoresCycle]
+        }
+    }
+
+    private func positionPanel(_ panel: NSPanel) {
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        let x = screen.frame.midX - panelWidth / 2
+        let y = screen.frame.maxY - panelHeight
+        panel.setFrame(NSRect(x: x, y: y, width: panelWidth, height: panelHeight), display: true)
+    }
+
+    private func observeScreenChanges() {
+        NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self, let panel = self.panel else { return }
+                self.positionPanel(panel)
+            }
+            .store(in: &cancellables)
+    }
+
+    // MARK: - Menu Bar Status Item
+
+    private func setupStatusItem() {
+        guard SettingsManager.shared.showMenuBarIcon else { return }
+        if statusItem != nil { return }
+
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let button = item.button {
+            button.image = NSImage(systemSymbolName: "rectangle.topthird.inset.filled", accessibilityDescription: "Happybar")
+        }
+
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Toggle Notch (⌥Space)", action: #selector(menuToggleNotch), keyEquivalent: "")
+        menu.addItem(.separator())
+
+        let mediaMenu = NSMenu()
+        mediaMenu.addItem(withTitle: "Play / Pause", action: #selector(menuPlayPause), keyEquivalent: "")
+        mediaMenu.addItem(withTitle: "Next Track", action: #selector(menuNextTrack), keyEquivalent: "")
+        mediaMenu.addItem(withTitle: "Previous Track", action: #selector(menuPrevTrack), keyEquivalent: "")
+        let mediaItem = NSMenuItem(title: "Media Controls", action: nil, keyEquivalent: "")
+        mediaItem.submenu = mediaMenu
+        menu.addItem(mediaItem)
+
+        let tabsMenu = NSMenu()
+        tabsMenu.addItem(withTitle: "YouTube / Media (⌥1)", action: #selector(menuTabYouTube), keyEquivalent: "")
+        tabsMenu.addItem(withTitle: "File Shelf (⌥2)", action: #selector(menuTabShelf), keyEquivalent: "")
+        tabsMenu.addItem(withTitle: "Clipboard History (⌥3)", action: #selector(menuTabClipboard), keyEquivalent: "")
+        tabsMenu.addItem(withTitle: "Recent Files (⌥4)", action: #selector(menuTabFiles), keyEquivalent: "")
+        tabsMenu.addItem(withTitle: "AirDrop (⌥5)", action: #selector(menuTabAirDrop), keyEquivalent: "")
+        let tabsItem = NSMenuItem(title: "Switch Tab", action: nil, keyEquivalent: "")
+        tabsItem.submenu = tabsMenu
+        menu.addItem(tabsItem)
+
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Settings…", action: #selector(menuOpenSettings), keyEquivalent: ",")
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Quit Happybar", action: #selector(menuQuit), keyEquivalent: "q")
+
+        for item in menu.items {
+            item.target = self
+        }
+        for item in mediaMenu.items {
+            item.target = self
+        }
+        for item in tabsMenu.items {
+            item.target = self
+        }
+
+        item.menu = menu
+        self.statusItem = item
+    }
+
+    private func observeSettings() {
+        NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                if let panel = self.panel {
+                    self.applyFullscreenBehavior(to: panel)
+                }
+                if SettingsManager.shared.showMenuBarIcon {
+                    if self.statusItem == nil { self.setupStatusItem() }
+                } else {
+                    if let item = self.statusItem {
+                        NSStatusBar.system.removeStatusItem(item)
+                        self.statusItem = nil
+                    }
+                }
+            }
+            .store(in: &cancellables)
+    }
+
+    // MARK: - Settings Window
+
+    func openSettings() {
+        if let win = settingsWindow {
+            win.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+
+        let win = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 650, height: 450),
+            styleMask: [.titled, .closable, .miniaturizable],
+            backing: .buffered,
+            defer: false
+        )
+        win.title = "Happybar Settings"
+        win.titlebarAppearsTransparent = true
+        win.appearance = NSAppearance(named: .darkAqua)
+        win.isReleasedWhenClosed = false
+        win.center()
+        win.contentView = NSHostingView(rootView: SettingsView())
+        win.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        self.settingsWindow = win
+    }
+
+    // MARK: - Keyboard Shortcuts & Commands
+
+    private func setupKeyboardMonitors() {
+        globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            Task { @MainActor [weak self] in
+                self?.handleKeyEvent(event, isGlobal: true)
+            }
+        }
+
+        localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            if self?.handleKeyEvent(event, isGlobal: false) == true {
+                return nil
+            }
+            return event
+        }
+    }
+
+    @discardableResult
+    private func handleKeyEvent(_ event: NSEvent, isGlobal: Bool) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+
+        if SettingsManager.shared.enableGlobalShortcut && flags == .option {
+            switch event.keyCode {
+            case 49: // Option + Space -> Toggle Notch
+                AppState.shared.toggle()
+                return true
+            case 18: // Option + 1 -> YouTube
+                TabCoordinator.shared.currentTab = .youtube
+                AppState.shared.open(haptic: true)
+                return true
+            case 19: // Option + 2 -> Shelf
+                TabCoordinator.shared.currentTab = .shelf
+                AppState.shared.open(haptic: true)
+                return true
+            case 20: // Option + 3 -> Clipboard
+                TabCoordinator.shared.currentTab = .clipboard
+                AppState.shared.open(haptic: true)
+                return true
+            case 21: // Option + 4 -> Files
+                TabCoordinator.shared.currentTab = .files
+                AppState.shared.open(haptic: true)
+                return true
+            case 23: // Option + 5 -> AirDrop
+                TabCoordinator.shared.currentTab = .airdrop
+                AppState.shared.open(haptic: true)
+                return true
+            default:
+                break
+            }
+        }
+
+        if !isGlobal {
+            if flags == .command && event.charactersIgnoringModifiers == "," {
+                openSettings()
+                return true
+            }
+            if event.keyCode == 53 && AppState.shared.isExpanded { // Esc
+                AppState.shared.close(force: true, haptic: true)
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // MARK: - Menu Actions
+
+    @objc private func menuToggleNotch() { AppState.shared.toggle() }
+    @objc private func menuPlayPause() { NowPlayingController.shared.togglePlay() }
+    @objc private func menuNextTrack() { NowPlayingController.shared.nextTrack() }
+    @objc private func menuPrevTrack() { NowPlayingController.shared.previousTrack() }
+
+    @objc private func menuTabYouTube() {
+        TabCoordinator.shared.currentTab = .youtube
+        AppState.shared.open(haptic: true)
+    }
+
+    @objc private func menuTabShelf() {
+        TabCoordinator.shared.currentTab = .shelf
+        AppState.shared.open(haptic: true)
+    }
+
+    @objc private func menuTabClipboard() {
+        TabCoordinator.shared.currentTab = .clipboard
+        AppState.shared.open(haptic: true)
+    }
+
+    @objc private func menuTabAirDrop() {
+        TabCoordinator.shared.currentTab = .airdrop
+        AppState.shared.open(haptic: true)
+    }
+
+    @objc private func menuTabFiles() {
+        TabCoordinator.shared.currentTab = .files
+        AppState.shared.open(haptic: true)
+    }
+
+    @objc private func menuOpenSettings() { openSettings() }
+    @objc private func menuQuit() { NSApp.terminate(nil) }
+}

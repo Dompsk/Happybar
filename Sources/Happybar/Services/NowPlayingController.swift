@@ -1,0 +1,262 @@
+import AppKit
+import Combine
+import Foundation
+
+@MainActor
+final class NowPlayingController: ObservableObject {
+    static let shared = NowPlayingController()
+
+    @Published var title: String = ""
+    @Published var artist: String = ""
+    @Published var isPlaying: Bool = false
+    @Published var artwork: NSImage?
+    @Published var hasTrack: Bool = false
+    @Published var duration: Double = 0
+    @Published var elapsedTime: Double = 0
+    @Published var bundleIdentifier: String = ""
+
+    private var process: Process?
+    private var pipe: Pipe?
+    private var buffer = ""
+    private var progressTimer: Timer?
+    private var lastTrackKey: String = ""
+    private var wakeObserver: NSObjectProtocol?
+    private var restartTask: Task<Void, Never>?
+
+    // Throttle state
+    private var pendingTitle: String = ""
+    private var pendingArtist: String = ""
+    private var pendingPlaying: Bool = false
+    private var pendingDuration: Double = 0
+    private var pendingElapsed: Double = 0
+    private var pendingBundleId: String = ""
+    private var pendingArtworkData: String?
+    private var lastArtworkData: String?
+    private var applyTask: Task<Void, Never>?
+
+    private init() {
+        startStreaming()
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.restartStreaming()
+            }
+        }
+    }
+
+    deinit {
+        process?.terminate()
+    }
+
+    private var scriptURL: URL? {
+        Bundle.main.url(forResource: "mediaremote-adapter", withExtension: "pl")
+    }
+
+    private var frameworkPath: String? {
+        Bundle.main.privateFrameworksPath?.appending("/MediaRemoteAdapter.framework")
+    }
+
+    private func updateProgressTimer() {
+        if isPlaying && duration > 0 {
+            if progressTimer == nil {
+                let timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.isPlaying, self.duration > 0 else { return }
+                        if self.elapsedTime < self.duration {
+                            self.elapsedTime = min(self.elapsedTime + 1.0, self.duration)
+                        }
+                    }
+                }
+                timer.tolerance = 0.2
+                progressTimer = timer
+            }
+        } else {
+            progressTimer?.invalidate()
+            progressTimer = nil
+        }
+    }
+
+    private func restartStreaming() {
+        restartTask?.cancel()
+        pipe?.fileHandleForReading.readabilityHandler = nil
+        if let proc = process, proc.isRunning {
+            proc.terminate()
+        }
+        process = nil
+        pipe = nil
+        buffer = ""
+        startStreaming()
+    }
+
+    private func scheduleReconnect() {
+        restartTask?.cancel()
+        restartTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            self?.restartStreaming()
+        }
+    }
+
+    private func startStreaming() {
+        guard let scriptURL, let frameworkPath else {
+            print("NowPlaying: adapter not found in bundle")
+            return
+        }
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
+        proc.arguments = [scriptURL.path, frameworkPath, "stream", "--no-diff", "--debounce=250"]
+        let p = Pipe()
+        proc.standardOutput = p
+        proc.standardError = Pipe()
+        self.pipe = p
+        self.process = proc
+
+        p.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            let data = handle.availableData
+            if data.isEmpty {
+                handle.readabilityHandler = nil
+                Task { @MainActor [weak self] in
+                    self?.scheduleReconnect()
+                }
+                return
+            }
+            if let chunk = String(data: data, encoding: .utf8) {
+                Task { @MainActor in
+                    self?.handleChunk(chunk)
+                }
+            }
+        }
+
+        do {
+            try proc.run()
+        } catch {
+            print("NowPlaying: failed to launch adapter: \(error)")
+        }
+    }
+
+    private func handleChunk(_ chunk: String) {
+        buffer.append(chunk)
+        while let range = buffer.range(of: "\n") {
+            let line = String(buffer[..<range.lowerBound])
+            buffer = String(buffer[range.upperBound...])
+            if !line.isEmpty {
+                parseLine(line)
+            }
+        }
+    }
+
+    private func parseLine(_ line: String) {
+        guard let data = line.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+        let payload: [String: Any]
+        if let p = obj["payload"] as? [String: Any] {
+            payload = p
+        } else {
+            payload = obj
+        }
+        if payload.isEmpty { return }
+
+        pendingTitle = payload["title"] as? String ?? pendingTitle
+        pendingArtist = payload["artist"] as? String ?? pendingArtist
+        let rate = payload["playbackRate"] as? Double
+        pendingPlaying = payload["playing"] as? Bool ?? ((rate ?? (isPlaying ? 1.0 : 0.0)) > 0)
+        pendingDuration = payload["duration"] as? Double ?? pendingDuration
+        pendingElapsed = payload["elapsedTime"] as? Double ?? pendingElapsed
+        pendingBundleId = payload["bundleIdentifier"] as? String ?? pendingBundleId
+        pendingArtworkData = payload["artworkData"] as? String
+
+        scheduleApply()
+    }
+
+    private func scheduleApply() {
+        applyTask?.cancel()
+        applyTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(100))
+            guard !Task.isCancelled else { return }
+            self?.applyPending()
+        }
+    }
+
+    private func applyPending() {
+        let newTrackKey = "\(pendingTitle)|\(pendingArtist)"
+        let trackChanged = !pendingTitle.isEmpty && newTrackKey != lastTrackKey
+
+        title = pendingTitle
+        artist = pendingArtist
+        isPlaying = pendingPlaying
+        duration = pendingDuration
+        elapsedTime = pendingElapsed
+        bundleIdentifier = pendingBundleId
+        hasTrack = !(title.isEmpty && artist.isEmpty)
+        updateProgressTimer()
+
+        if trackChanged {
+            lastTrackKey = newTrackKey
+            if isPlaying {
+                AppState.shared.triggerSneakPeek()
+            }
+        }
+
+        // Decode artwork only if changed
+        if pendingArtworkData != lastArtworkData {
+            lastArtworkData = pendingArtworkData
+            let b64 = pendingArtworkData
+            Task.detached { [weak self] in
+                var img: NSImage? = nil
+                if let b64, let d = Data(base64Encoded: b64.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                    img = NSImage(data: d)
+                }
+                await MainActor.run {
+                    self?.artwork = img
+                }
+            }
+        }
+    }
+
+    private func sendCommand(_ cmd: Int) {
+        guard let scriptURL, let frameworkPath else { return }
+        Task.detached {
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
+            proc.arguments = [scriptURL.path, frameworkPath, "send", String(cmd)]
+            proc.standardOutput = Pipe()
+            proc.standardError = Pipe()
+            try? proc.run()
+            proc.waitUntilExit()
+        }
+    }
+
+    func togglePlay() {
+        SettingsManager.shared.performHaptic(.generic)
+        isPlaying.toggle() // Optimistic update for snappy UI
+        updateProgressTimer()
+        sendCommand(2)
+    }
+
+    func play() {
+        SettingsManager.shared.performHaptic(.generic)
+        isPlaying = true
+        updateProgressTimer()
+        sendCommand(0)
+    }
+
+    func pause() {
+        SettingsManager.shared.performHaptic(.generic)
+        isPlaying = false
+        updateProgressTimer()
+        sendCommand(1)
+    }
+
+    func nextTrack() {
+        SettingsManager.shared.performHaptic(.generic)
+        sendCommand(4)
+    }
+
+    func previousTrack() {
+        SettingsManager.shared.performHaptic(.generic)
+        sendCommand(5)
+    }
+}
