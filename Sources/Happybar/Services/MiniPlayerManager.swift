@@ -22,7 +22,7 @@ final class MiniPlayerManager: ObservableObject {
     }
 
     private var panel: MiniPlayerPanel?
-    private var cornerIndex: Int = 0 // 0: bottom-right, 1: top-right, 2: top-left, 3: bottom-left
+    private var cornerIndex: Int = 2 // 0: bottom-right, 1: top-right, 2: top-left, 3: bottom-left
 
     private init() {}
 
@@ -69,11 +69,11 @@ final class MiniPlayerManager: ObservableObject {
             return
         }
 
-        let width: CGFloat = 384
-        let height: CGFloat = 216
+        let width: CGFloat = 320
+        let height: CGFloat = 180
         let screen = NSScreen.main ?? NSScreen.screens.first
-        let originX = (screen?.visibleFrame.maxX ?? 1200) - width - 24
-        let originY = (screen?.visibleFrame.minY ?? 100) + 24
+        let originX = (screen?.visibleFrame.minX ?? 0) + 24
+        let originY = (screen?.visibleFrame.maxY ?? 900) - height - 24
 
         let p = MiniPlayerPanel(
             contentRect: NSRect(x: originX, y: originY, width: width, height: height),
