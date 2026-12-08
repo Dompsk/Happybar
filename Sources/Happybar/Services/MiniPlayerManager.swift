@@ -222,7 +222,7 @@ final class MiniPlayerManager: ObservableObject {
 
         guard let id = videoID, !id.isEmpty else { return nil }
         let start = max(0, startSeconds)
-        return URL(string: "https://www.youtube.com/embed/\(id)?autoplay=1&start=\(start)&rel=0&modestbranding=1&playsinline=1&origin=https://www.youtube.com")
+        return URL(string: "https://www.youtube.com/watch?v=\(id)&t=\(start)s")
     }
 }
 
@@ -335,50 +335,88 @@ struct MiniPlayerView: View {
 private struct MiniWebView: NSViewRepresentable {
     let url: URL
 
+    private static let theatreModeJS = """
+    (function() {
+        const styleId = 'happybar-mini-player-style';
+        function applyStyle() {
+            if (!document.getElementById(styleId) && document.head) {
+                const style = document.createElement('style');
+                style.id = styleId;
+                style.textContent = `
+                    html, body {
+                        margin: 0 !important;
+                        padding: 0 !important;
+                        overflow: hidden !important;
+                        background: #000 !important;
+                    }
+                    #masthead-container, #secondary, #below, #comments, #related, ytd-mini-guide-renderer, tp-yt-app-drawer, .ytp-chrome-top {
+                        display: none !important;
+                    }
+                    ytd-watch-flexy #player-container-outer,
+                    ytd-watch-flexy #player-container-inner,
+                    ytd-watch-flexy #player-container,
+                    #movie_player,
+                    .html5-video-player {
+                        position: fixed !important;
+                        inset: 0 !important;
+                        width: 100vw !important;
+                        height: 100vh !important;
+                        max-width: 100vw !important;
+                        max-height: 100vh !important;
+                        margin: 0 !important;
+                        padding: 0 !important;
+                        z-index: 2147483647 !important;
+                        background: #000 !important;
+                    }
+                    #movie_player video,
+                    .html5-main-video {
+                        width: 100vw !important;
+                        height: 100vh !important;
+                        left: 0 !important;
+                        top: 0 !important;
+                        object-fit: contain !important;
+                    }
+                `;
+                document.head.appendChild(style);
+            }
+            const video = document.querySelector('video');
+            if (video && video.paused) {
+                video.play().catch(() => {});
+            }
+        }
+        applyStyle();
+        document.addEventListener('DOMContentLoaded', applyStyle);
+        window.addEventListener('yt-navigate-finish', applyStyle);
+        setInterval(applyStyle, 800);
+    })();
+    """
+
     func makeNSView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.mediaTypesRequiringUserActionForPlayback = []
+        let userScript = WKUserScript(
+            source: Self.theatreModeJS,
+            injectionTime: .atDocumentEnd,
+            forMainFrameOnly: true
+        )
+        config.userContentController.addUserScript(userScript)
+
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.setValue(false, forKey: "drawsBackground")
         webView.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15"
-        load(url, into: webView)
+        webView.load(URLRequest(url: url))
         return webView
     }
 
     func updateNSView(_ webView: WKWebView, context: Context) {
         if context.coordinator.lastLoadedURL != url {
             context.coordinator.lastLoadedURL = url
-            load(url, into: webView)
+            webView.load(URLRequest(url: url))
         }
     }
 
     func makeCoordinator() -> Coordinator {
         Coordinator(lastLoadedURL: url)
-    }
-
-    private func load(_ url: URL, into webView: WKWebView) {
-        if url.absoluteString.contains("youtube.com/embed/") {
-            let html = """
-            <!doctype html>
-            <html>
-            <head>
-            <meta name="viewport" content="width=device-width,initial-scale=1">
-            <style>
-            html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden;}
-            iframe{position:fixed;inset:0;width:100%;height:100%;border:0;}
-            </style>
-            </head>
-            <body>
-            <iframe src="\(url.absoluteString)" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
-            </body>
-            </html>
-            """
-            webView.loadHTMLString(html, baseURL: URL(string: "https://www.youtube.com"))
-        } else {
-            var req = URLRequest(url: url)
-            req.setValue("https://www.youtube.com/", forHTTPHeaderField: "Referer")
-            webView.load(req)
-        }
     }
 
     final class Coordinator {
