@@ -222,7 +222,7 @@ final class MiniPlayerManager: ObservableObject {
 
         guard let id = videoID, !id.isEmpty else { return nil }
         let start = max(0, startSeconds)
-        return URL(string: "https://www.youtube.com/embed/\(id)?autoplay=1&start=\(start)&rel=0&modestbranding=1")
+        return URL(string: "https://www.youtube.com/embed/\(id)?autoplay=1&start=\(start)&rel=0&modestbranding=1&playsinline=1&origin=https://www.youtube.com")
     }
 }
 
@@ -340,13 +340,49 @@ private struct MiniWebView: NSViewRepresentable {
         config.mediaTypesRequiringUserActionForPlayback = []
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.setValue(false, forKey: "drawsBackground")
-        webView.load(URLRequest(url: url))
+        webView.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15"
+        load(url, into: webView)
         return webView
     }
 
     func updateNSView(_ webView: WKWebView, context: Context) {
-        if webView.url != url {
-            webView.load(URLRequest(url: url))
+        if context.coordinator.lastLoadedURL != url {
+            context.coordinator.lastLoadedURL = url
+            load(url, into: webView)
         }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(lastLoadedURL: url)
+    }
+
+    private func load(_ url: URL, into webView: WKWebView) {
+        if url.absoluteString.contains("youtube.com/embed/") {
+            let html = """
+            <!doctype html>
+            <html>
+            <head>
+            <meta name="viewport" content="width=device-width,initial-scale=1">
+            <style>
+            html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden;}
+            iframe{position:fixed;inset:0;width:100%;height:100%;border:0;}
+            </style>
+            </head>
+            <body>
+            <iframe src="\(url.absoluteString)" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+            </body>
+            </html>
+            """
+            webView.loadHTMLString(html, baseURL: URL(string: "https://www.youtube.com"))
+        } else {
+            var req = URLRequest(url: url)
+            req.setValue("https://www.youtube.com/", forHTTPHeaderField: "Referer")
+            webView.load(req)
+        }
+    }
+
+    final class Coordinator {
+        var lastLoadedURL: URL?
+        init(lastLoadedURL: URL?) { self.lastLoadedURL = lastLoadedURL }
     }
 }
