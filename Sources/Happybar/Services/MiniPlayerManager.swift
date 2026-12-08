@@ -22,6 +22,7 @@ final class MiniPlayerManager: ObservableObject {
     }
 
     private var panel: MiniPlayerPanel?
+    private var cornerIndex: Int = 0 // 0: bottom-right, 1: top-right, 2: top-left, 3: bottom-left
 
     private init() {}
 
@@ -105,6 +106,33 @@ final class MiniPlayerManager: ObservableObject {
         frame.origin.y -= deltaY
         frame.size = NSSize(width: width, height: height)
         panel.animator().setFrame(frame, display: true)
+    }
+
+    func snapToNextCorner() {
+        guard let panel, let screen = panel.screen ?? NSScreen.main ?? NSScreen.screens.first else { return }
+        cornerIndex = (cornerIndex + 1) % 4
+        let vis = screen.visibleFrame
+        let margin: CGFloat = 24
+        let size = panel.frame.size
+
+        let origin: CGPoint
+        switch cornerIndex {
+        case 0: // Bottom-right
+            origin = CGPoint(x: vis.maxX - size.width - margin, y: vis.minY + margin)
+        case 1: // Top-right
+            origin = CGPoint(x: vis.maxX - size.width - margin, y: vis.maxY - size.height - margin)
+        case 2: // Top-left
+            origin = CGPoint(x: vis.minX + margin, y: vis.maxY - size.height - margin)
+        default: // Bottom-left
+            origin = CGPoint(x: vis.minX + margin, y: vis.minY + margin)
+        }
+
+        SettingsManager.shared.performHaptic(.alignment)
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.22
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().setFrame(NSRect(origin: origin, size: size), display: true)
+        }
     }
 
     func close() {
@@ -248,15 +276,38 @@ struct MiniPlayerView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
 
-            // Sleek overlay bar on hover (drag handle + size presets + pin + close)
+            // Sleek overlay bar on hover (native drag handle + corner snap + size presets + pin + close)
             if hover.isHovering {
-                HStack(spacing: 8) {
-                    Text(manager.videoTitle)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
+                HStack(spacing: 6) {
+                    // Draggable title area (click & drag anywhere here to move the window!)
+                    ZStack(alignment: .leading) {
+                        WindowDragHandle()
+                        HStack(spacing: 6) {
+                            Image(systemName: "line.3.horizontal")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(.white.opacity(0.75))
+                            Text(manager.videoTitle)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                        }
+                        .allowsHitTesting(false)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 24, maxHeight: 24)
 
-                    Spacer()
+                    // Quick move to next screen corner
+                    Button {
+                        manager.snapToNextCorner()
+                    } label: {
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.9))
+                            .frame(width: 22, height: 22)
+                            .background(Circle().fill(Color.black.opacity(0.55)))
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(NotchPressButtonStyle())
+                    .help("Move to next corner")
 
                     // Size presets: S / M / L
                     HStack(spacing: 4) {
@@ -297,7 +348,7 @@ struct MiniPlayerView: View {
                 .padding(.vertical, 7)
                 .background(
                     LinearGradient(
-                        colors: [Color.black.opacity(0.85), Color.black.opacity(0.0)],
+                        colors: [Color.black.opacity(0.88), Color.black.opacity(0.0)],
                         startPoint: .top,
                         endPoint: .bottom
                     )
@@ -329,6 +380,24 @@ struct MiniPlayerView: View {
                 .contentShape(Circle())
         }
         .buttonStyle(NotchPressButtonStyle())
+    }
+}
+
+private struct WindowDragHandle: NSViewRepresentable {
+    func makeNSView(context: Context) -> DragHandleNSView {
+        DragHandleNSView()
+    }
+
+    func updateNSView(_ nsView: DragHandleNSView, context: Context) {}
+
+    final class DragHandleNSView: NSView {
+        override func mouseDown(with event: NSEvent) {
+            window?.performDrag(with: event)
+        }
+
+        override func resetCursorRects() {
+            addCursorRect(bounds, cursor: .openHand)
+        }
     }
 }
 
