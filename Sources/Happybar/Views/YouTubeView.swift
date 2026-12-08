@@ -11,121 +11,135 @@ struct YouTubeView: View {
     @StateObject private var artHover = MediaHoverState()
 
     var body: some View {
-        HStack(spacing: 18) {
-            // Album art with boringNotch-style ambient glow & scale
-            ZStack {
-                if let img = np.artwork {
-                    if settings.showAlbumArtGlow {
+        HStack(spacing: 16) {
+            // Left: Media / YouTube Player
+            HStack(spacing: 14) {
+                // Album art with boringNotch-style ambient glow & scale
+                ZStack {
+                    if let img = np.artwork {
+                        if settings.showAlbumArtGlow {
+                            Image(nsImage: img)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: 84, height: 84)
+                                .blur(radius: 16)
+                                .opacity(np.isPlaying ? 0.55 : 0.2)
+                                .scaleEffect(1.08)
+                        }
                         Image(nsImage: img)
                             .resizable()
                             .scaledToFill()
-                            .frame(width: 92, height: 92)
-                            .blur(radius: 18)
-                            .opacity(np.isPlaying ? 0.55 : 0.2)
-                            .scaleEffect(1.08)
-                    }
-                    Image(nsImage: img)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: 92, height: 92)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .stroke(Color.white.opacity(0.14), lineWidth: 0.8)
-                        )
-                        .scaleEffect(np.isPlaying ? (artHover.isHovered ? 1.04 : 1.0) : 0.92)
-                        .shadow(color: .black.opacity(0.45), radius: 8, x: 0, y: 4)
-                        .animation(.spring(response: 0.35, dampingFraction: 0.75), value: np.isPlaying)
-                        .animation(.spring(response: 0.25, dampingFraction: 0.75), value: artHover.isHovered)
-                } else {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Color.white.opacity(0.08))
-                        .frame(width: 92, height: 92)
-                        .overlay(
-                            Image(systemName: "play.circle.fill")
-                                .font(.system(size: 34))
-                                .foregroundStyle(.white.opacity(0.35))
-                        )
-                }
-            }
-            .onHover { artHover.isHovered = $0 }
-            .onTapGesture {
-                if np.hasTrack { np.togglePlay() }
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .center, spacing: 8) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(np.hasTrack ? (np.title.isEmpty ? "Unknown" : np.title) : "No media playing")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                        Text(np.hasTrack ? (np.artist.isEmpty ? "—" : np.artist) : "Play something in YouTube or Music")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(.white.opacity(0.6))
-                            .lineLimit(1)
-                    }
-                    Spacer()
-                    if np.hasTrack {
-                        AudioVisualizerView(
-                            isPlaying: np.isPlaying,
-                            colorMode: settings.visualizerColorMode,
-                            barCount: 5
-                        )
+                            .frame(width: 84, height: 84)
+                            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                    .stroke(Color.white.opacity(0.14), lineWidth: 0.8)
+                            )
+                            .scaleEffect(np.isPlaying ? (artHover.isHovered ? 1.04 : 1.0) : 0.92)
+                            .shadow(color: .black.opacity(0.45), radius: 8, x: 0, y: 4)
+                            .animation(.spring(response: 0.35, dampingFraction: 0.75), value: np.isPlaying)
+                            .animation(.spring(response: 0.25, dampingFraction: 0.75), value: artHover.isHovered)
+                    } else {
+                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                            .fill(Color.white.opacity(0.08))
+                            .frame(width: 84, height: 84)
+                            .overlay(
+                                Image(systemName: "play.circle.fill")
+                                    .font(.system(size: 32))
+                                    .foregroundStyle(.white.opacity(0.35))
+                            )
                     }
                 }
+                .onHover { artHover.isHovered = $0 }
+                .onTapGesture {
+                    if np.hasTrack { np.togglePlay() }
+                }
 
-                // Progress bar
-                if np.hasTrack && np.duration > 0 {
-                    VStack(spacing: 4) {
-                        GeometryReader { geo in
-                            let ratio = CGFloat(max(0, min(np.elapsedTime / np.duration, 1)))
-                            ZStack(alignment: .leading) {
-                                Capsule()
-                                    .fill(Color.white.opacity(0.14))
-                                    .frame(height: 4)
-                                Capsule()
-                                    .fill(Color.white.opacity(0.9))
-                                    .frame(width: max(4, geo.size.width * ratio), height: 4)
-                                    .animation(.linear(duration: 0.9), value: np.elapsedTime)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .center, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(np.hasTrack ? (np.title.isEmpty ? "Unknown" : np.title) : "No media playing")
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            Text(np.hasTrack ? (np.artist.isEmpty ? "—" : np.artist) : "Play YouTube or Music")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.white.opacity(0.6))
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 4)
+                        if np.hasTrack {
+                            AudioVisualizerView(
+                                isPlaying: np.isPlaying,
+                                colorMode: settings.visualizerColorMode,
+                                barCount: 4
+                            )
+                        }
+                    }
+
+                    // Progress bar
+                    if np.hasTrack && np.duration > 0 {
+                        VStack(spacing: 3) {
+                            GeometryReader { geo in
+                                let ratio = CGFloat(max(0, min(np.elapsedTime / np.duration, 1)))
+                                ZStack(alignment: .leading) {
+                                    Capsule()
+                                        .fill(Color.white.opacity(0.14))
+                                        .frame(height: 3.5)
+                                    Capsule()
+                                        .fill(Color.white.opacity(0.9))
+                                        .frame(width: max(4, geo.size.width * ratio), height: 3.5)
+                                        .animation(.linear(duration: 0.9), value: np.elapsedTime)
+                                }
+                            }
+                            .frame(height: 3.5)
+
+                            HStack {
+                                Text(formatTime(np.elapsedTime))
+                                    .font(.system(size: 9, design: .monospaced))
+                                    .foregroundStyle(.white.opacity(0.5))
+                                Spacer()
+                                Text(formatTime(np.duration))
+                                    .font(.system(size: 9, design: .monospaced))
+                                    .foregroundStyle(.white.opacity(0.5))
                             }
                         }
-                        .frame(height: 4)
+                    }
 
-                        HStack {
-                            Text(formatTime(np.elapsedTime))
-                                .font(.system(size: 9.5, design: .monospaced))
-                                .foregroundStyle(.white.opacity(0.5))
-                            Spacer()
-                            Text(formatTime(np.duration))
-                                .font(.system(size: 9.5, design: .monospaced))
-                                .foregroundStyle(.white.opacity(0.5))
+                    // Media controls
+                    HStack(spacing: 16) {
+                        MediaControlButton(systemName: "backward.fill", size: 14) {
+                            np.previousTrack()
+                        }
+                        MediaControlButton(
+                            systemName: np.isPlaying ? "pause.fill" : "play.fill",
+                            size: 18,
+                            isPrimary: true
+                        ) {
+                            np.togglePlay()
+                        }
+                        MediaControlButton(systemName: "forward.fill", size: 14) {
+                            np.nextTrack()
                         }
                     }
+                    .padding(.top, 2)
                 }
-
-                // Media controls
-                HStack(spacing: 22) {
-                    MediaControlButton(systemName: "backward.fill", size: 15) {
-                        np.previousTrack()
-                    }
-                    MediaControlButton(
-                        systemName: np.isPlaying ? "pause.fill" : "play.fill",
-                        size: 20,
-                        isPrimary: true
-                    ) {
-                        np.togglePlay()
-                    }
-                    MediaControlButton(systemName: "forward.fill", size: 15) {
-                        np.nextTrack()
-                    }
-                }
-                .padding(.top, 2)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity)
+
+            // Subtle vertical divider
+            Rectangle()
+                .fill(Color.white.opacity(0.1))
+                .frame(width: 1)
+                .padding(.vertical, 6)
+
+            // Right: boringNotch-style Calendar Widget
+            CalendarWidgetView()
+                .frame(width: 230)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 4)
+        .padding(.vertical, 4)
     }
 
     private func formatTime(_ t: Double) -> String {

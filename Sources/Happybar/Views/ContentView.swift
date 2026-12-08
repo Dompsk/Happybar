@@ -26,7 +26,11 @@ struct ContentView: View {
 
     private var notchWidth: CGFloat {
         if appState.isExpanded {
-            return coordinator.currentTab == .files ? 740 : 660
+            switch coordinator.currentTab {
+            case .files: return 740
+            case .youtube: return 710
+            default: return 660
+            }
         }
         if appState.isSneakPeekVisible && np.hasTrack {
             return 380

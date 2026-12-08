@@ -52,6 +52,10 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
     <string>14.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>Happybar displays your upcoming calendar events in the notch widget.</string>
+    <key>NSCalendarsUsageDescription</key>
+    <string>Happybar displays your upcoming calendar events in the notch widget.</string>
 </dict>
 </plist>
 PLIST
