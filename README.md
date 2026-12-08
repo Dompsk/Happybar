@@ -1,5 +1,7 @@
 # Happybar
 
+![Happybar Preview](Resources/preview.jpg)
+
 A lightweight, native macOS notch utility inspired by **boringNotch**. Built with Swift & SwiftUI with zero external dependencies.
 
 Happybar lives seamlessly at the top notch of your Mac screen, showing **Live Activity** for YouTube / Music when collapsed, and expanding smoothly on hover or shortcut to give you instant access to **Media Controls**, a **File Shelf**, **Clipboard History**, **Recent Downloads**, and **AirDrop**.
