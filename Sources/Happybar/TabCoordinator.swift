@@ -4,9 +4,9 @@ import SwiftUI
 
 enum AppTab: String, CaseIterable, Identifiable {
     case youtube = "YouTube"
+    case files = "Files"
     case shelf = "Shelf"
     case clipboard = "Clipboard"
-    case files = "Files"
     case airdrop = "AirDrop"
 
     var id: String { rawValue }
