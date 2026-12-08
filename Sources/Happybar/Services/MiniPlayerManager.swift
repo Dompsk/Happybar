@@ -449,14 +449,21 @@ private struct MiniWebView: NSViewRepresentable {
                 document.head.appendChild(style);
             }
             const video = document.querySelector('video');
-            if (video && video.paused) {
-                video.play().catch(() => {});
+            if (!autoPlayed && video) {
+                autoPlayed = true;
+                if (video.paused) {
+                    video.play().catch(() => {});
+                }
             }
         }
+        let autoPlayed = false;
         applyStyle();
         document.addEventListener('DOMContentLoaded', applyStyle);
-        window.addEventListener('yt-navigate-finish', applyStyle);
-        setInterval(applyStyle, 800);
+        window.addEventListener('yt-navigate-finish', () => {
+            autoPlayed = false;
+            applyStyle();
+        });
+        setInterval(applyStyle, 1000);
     })();
     """
 
