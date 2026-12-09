@@ -24,6 +24,7 @@
    - Merge `dev` into `main`
    - Bump version in `Scripts/install.sh` and UI if needed
    - Update `CHANGELOG.md`
+   - Bump version using `Scripts/release.sh X.Y.Z` (updates install.sh, commits, tags, pushes, creates release)
    - Commit: `chore: bump version to X.Y.Z`
    - Tag: `git tag -a vX.Y.Z -m "Happybar X.Y.Z"`
    - Push: `git push origin main --tags`
