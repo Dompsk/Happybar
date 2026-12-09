@@ -376,6 +376,11 @@ struct SettingsView: View {
                     }
                     .buttonStyle(.bordered)
 
+                    Button("Show App in Finder") {
+                        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+                    }
+                    .buttonStyle(.bordered)
+
                     Spacer()
 
                     Button("Check for Updates") {
