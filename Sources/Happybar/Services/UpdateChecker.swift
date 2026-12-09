@@ -28,12 +28,27 @@ final class UpdateChecker: ObservableObject {
         Task {
             do {
                 let url = URL(string: "https://api.github.com/repos/dompsk/Happybar/releases/latest")!
-                let (data, _) = try await URLSession.shared.data(from: url)
+                let (data, response) = try await URLSession.shared.data(from: url)
+                let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
+
+                if statusCode == 404 {
+                    // No published release yet.
+                    if userInitiated { showUpToDate() }
+                    return
+                }
+                guard statusCode == 200 else {
+                    throw URLError(.badServerResponse)
+                }
+
                 guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
                 let tag = (json["tag_name"] as? String)?
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                     .trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
-                guard let version = tag, !version.isEmpty else { return }
+
+                guard let version = tag, !version.isEmpty else {
+                    if userInitiated { showUpToDate() }
+                    return
+                }
                 let urlString = json["html_url"] as? String
                 let releaseURL = urlString.flatMap(URL.init(string:))
 
