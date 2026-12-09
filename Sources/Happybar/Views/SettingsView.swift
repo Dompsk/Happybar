@@ -120,7 +120,7 @@ struct SettingsView: View {
 
             Spacer()
 
-            Text("v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.2.1")")
+            Text("v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.2.2")")
                 .font(.system(size: 10.5, design: .monospaced))
                 .foregroundStyle(.tertiary)
                 .padding(.horizontal, 14)
@@ -359,7 +359,7 @@ struct SettingsView: View {
                             .foregroundStyle(.white)
                     }
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("Happybar \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.2.1")")
+                        Text("Happybar \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.2.2")")
                             .font(.system(size: 14, weight: .semibold))
                         Text("Notch utility for macOS — Media, File Shelf, Clipboard & Downloads.")
                             .font(.system(size: 11.5))
