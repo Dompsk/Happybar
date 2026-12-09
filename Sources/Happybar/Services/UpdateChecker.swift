@@ -10,9 +10,25 @@ final class UpdateChecker: ObservableObject {
     @Published var latestURL: URL?
     @Published var isUpdateAvailable: Bool = false
 
-    private var lastCheckDate: Date?
+    private let defaults = UserDefaults.standard
+    private let lastCheckKey = "UpdateChecker.lastCheckDate"
+    private let cachedVersionKey = "UpdateChecker.cachedVersion"
+    private let cachedURLKey = "UpdateChecker.cachedURL"
 
-    private init() {}
+    private var lastCheckDate: Date? {
+        get { defaults.object(forKey: lastCheckKey) as? Date }
+        set { defaults.set(newValue, forKey: lastCheckKey) }
+    }
+
+    private init() {
+        if let v = defaults.string(forKey: cachedVersionKey) {
+            latestVersion = v
+            isUpdateAvailable = Self.isNewer(v, than: currentVersion)
+        }
+        if let s = defaults.string(forKey: cachedURLKey), let u = URL(string: s) {
+            latestURL = u
+        }
+    }
 
     var currentVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
@@ -21,6 +37,7 @@ final class UpdateChecker: ObservableObject {
     func checkForUpdates(userInitiated: Bool = false) {
         let now = Date()
         if !userInitiated, let last = lastCheckDate, now.timeIntervalSince(last) < 86400 {
+            // Use cached result; nothing to do.
             return
         }
         lastCheckDate = now
@@ -31,6 +48,12 @@ final class UpdateChecker: ObservableObject {
                 let (data, response) = try await URLSession.shared.data(from: url)
                 let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
 
+                if statusCode == 403 {
+                    if userInitiated {
+                        showRateLimited()
+                    }
+                    return
+                }
                 if statusCode == 404 {
                     // No published release yet.
                     if userInitiated { showUpToDate() }
@@ -51,6 +74,10 @@ final class UpdateChecker: ObservableObject {
                 }
                 let urlString = json["html_url"] as? String
                 let releaseURL = urlString.flatMap(URL.init(string:))
+
+                // Cache the latest known release.
+                defaults.set(version, forKey: cachedVersionKey)
+                if let releaseURL { defaults.set(releaseURL.absoluteString, forKey: cachedURLKey) }
 
                 if Self.isNewer(version, than: currentVersion) {
                     latestVersion = version
@@ -82,6 +109,14 @@ final class UpdateChecker: ObservableObject {
         if response == .alertFirstButtonReturn {
             NSWorkspace.shared.open(url)
         }
+    }
+
+    private func showRateLimited() {
+        let alert = NSAlert()
+        alert.messageText = "Update Check Unavailable"
+        alert.informativeText = "GitHub rate limit reached. Please try again later."
+        alert.addButton(withTitle: "OK")
+        alert.runModal()
     }
 
     private func showUpToDate() {
