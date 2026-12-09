@@ -188,6 +188,7 @@ private struct MediaControlButton: View {
                 .animation(.spring(response: 0.22, dampingFraction: 0.7), value: state.isHovered)
         }
         .buttonStyle(NotchPressButtonStyle())
+        .accessibilityLabel(systemName)
         .onHover { state.isHovered = $0 }
     }
 }

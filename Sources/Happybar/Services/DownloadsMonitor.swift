@@ -7,6 +7,7 @@ final class DownloadsMonitor: ObservableObject {
 
     @Published var recentImages: [DownloadItem] = []
     @Published var recentFiles: [DownloadItem] = []
+    @Published var lastError: String? = nil
 
     private nonisolated static let imageExtensions: Set<String> = [
         "png", "jpg", "jpeg", "gif", "heic", "heif", "webp", "tiff", "tif", "bmp", "raw"
@@ -66,7 +67,7 @@ final class DownloadsMonitor: ObservableObject {
 
     func refresh() {
         Task.detached(priority: .utility) {
-            let (imgs, fls) = Self.scanDownloads()
+            let (imgs, fls, error) = Self.scanDownloads()
             await MainActor.run {
                 if self.recentImages != imgs {
                     self.recentImages = imgs
@@ -74,13 +75,14 @@ final class DownloadsMonitor: ObservableObject {
                 if self.recentFiles != fls {
                     self.recentFiles = fls
                 }
+                self.lastError = error
             }
         }
     }
 
-    private nonisolated static func scanDownloads() -> ([DownloadItem], [DownloadItem]) {
+    private nonisolated static func scanDownloads() -> ([DownloadItem], [DownloadItem], String?) {
         guard let downloadsURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first else {
-            return ([], [])
+            return ([], [], "Downloads folder not found.")
         }
         let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey, .isDirectoryKey]
         guard let contents = try? FileManager.default.contentsOfDirectory(
@@ -88,7 +90,7 @@ final class DownloadsMonitor: ObservableObject {
             includingPropertiesForKeys: Array(keys),
             options: [.skipsHiddenFiles]
         ) else {
-            return ([], [])
+            return ([], [], "Could not read Downloads folder.")
         }
 
         // Read resource values once per file instead of repeatedly inside sort comparator
@@ -140,6 +142,6 @@ final class DownloadsMonitor: ObservableObject {
             }
         }
 
-        return (imgs, fls)
+        return (imgs, fls, nil)
     }
 }

@@ -67,6 +67,12 @@ struct DownloadsView: View {
                 Spacer()
             }
 
+            if let error = monitor.lastError {
+                Text(error)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.orange)
+            }
+
             if !hasAnyDownloads {
                 Text("No recent downloads")
                     .font(.system(size: 11))
