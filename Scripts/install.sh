@@ -17,6 +17,11 @@ mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 cp "$BUILD_DIR/$APP_NAME" "$APP_DIR/Contents/MacOS/$APP_NAME"
 chmod +x "$APP_DIR/Contents/MacOS/$APP_NAME"
 
+# Bundle app icon
+if [ -f "$PROJECT_DIR/Resources/AppIcon.icns" ]; then
+    cp "$PROJECT_DIR/Resources/AppIcon.icns" "$APP_DIR/Contents/Resources/AppIcon.icns"
+fi
+
 # Bundle MediaRemote adapter (for Now Playing / YouTube control, like boring.notch)
 ADAPTER_SRC="$PROJECT_DIR/Resources/mediaremote-adapter"
 if [ -d "$ADAPTER_SRC" ]; then
@@ -52,6 +57,8 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
     <string>14.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
     <string>Happybar displays your upcoming calendar events in the notch widget.</string>
     <key>NSCalendarsUsageDescription</key>
