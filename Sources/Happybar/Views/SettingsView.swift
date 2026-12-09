@@ -369,26 +369,27 @@ struct SettingsView: View {
             }
 
             SettingsCard(title: "Quick Actions") {
-                HStack(spacing: 10) {
-                    Button("Open Downloads Folder") {
-                        let url = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
-                        if let url { NSWorkspace.shared.open(url) }
+                VStack(spacing: 10) {
+                    HStack(spacing: 10) {
+                        Button("Open Downloads Folder") {
+                            let url = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+                            if let url { NSWorkspace.shared.open(url) }
+                        }
+                        .buttonStyle(.bordered)
+
+                        Button("Show App in Finder") {
+                            NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+                        }
+                        .buttonStyle(.bordered)
                     }
-                    .buttonStyle(.bordered)
 
-                    Button("Show App in Finder") {
-                        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
-                    }
-                    .buttonStyle(.bordered)
+                    HStack(spacing: 10) {
+                        Button("Check for Updates") {
+                            UpdateChecker.shared.checkForUpdates(userInitiated: true)
+                        }
+                        .buttonStyle(.bordered)
 
-                    Spacer()
-
-                    Button("Check for Updates") {
-                        UpdateChecker.shared.checkForUpdates(userInitiated: true)
-                    }
-                    .buttonStyle(.bordered)
-
-                    Button("Reset Defaults") {
+                        Button("Reset Defaults") {
                         settings.openOnHover = true
                         settings.hoverOpenDelay = 0.12
                         settings.hoverCloseDelay = 0.45
@@ -404,6 +405,7 @@ struct SettingsView: View {
                         settings.performHaptic(.generic)
                     }
                     .buttonStyle(.bordered)
+                }
                 }
             }
         }
