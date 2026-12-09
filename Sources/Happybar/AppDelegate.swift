@@ -28,6 +28,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupKeyboardMonitors()
         observeScreenChanges()
         observeSettings()
+        UpdateChecker.shared.checkForUpdates()
+
+        // Close any auto-created SwiftUI window, but never the notch or Mini Player panels.
+        for window in NSApp.windows where window !== panel && !(window is MiniPlayerPanel) && window.title != "Happybar Settings" {
+            window.orderOut(nil)
+            window.close()
+        }
     }
 
     // MARK: - Notch Panel
@@ -75,8 +82,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func positionPanel(_ panel: NSPanel) {
         guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
         let x = screen.frame.midX - panelWidth / 2
-        let y = screen.frame.maxY - panelHeight
+        let y: CGFloat
+        if usePillMode(for: screen) {
+            y = screen.visibleFrame.maxY - panelHeight
+        } else {
+            y = screen.frame.maxY - panelHeight
+        }
         panel.setFrame(NSRect(x: x, y: y, width: panelWidth, height: panelHeight), display: true)
+    }
+
+    private func usePillMode(for screen: NSScreen) -> Bool {
+        let mode = SettingsManager.shared.notchUIMode
+        let hasNotch = screen.safeAreaInsets.top > 0
+        switch mode {
+        case .pill: return true
+        case .notch: return false
+        case .auto: return !hasNotch
+        }
     }
 
     private func observeScreenChanges() {

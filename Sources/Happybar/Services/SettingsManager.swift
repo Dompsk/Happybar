@@ -1,7 +1,16 @@
 import Combine
 import Foundation
+import os
 import ServiceManagement
 import SwiftUI
+
+enum NotchUIMode: String, CaseIterable, Identifiable {
+    case auto = "Auto"
+    case notch = "Notch"
+    case pill = "Pill"
+
+    var id: String { rawValue }
+}
 
 enum VisualizerColorMode: String, CaseIterable, Identifiable {
     case accent = "Accent"
@@ -23,6 +32,15 @@ final class SettingsManager: ObservableObject {
     @AppStorage("showMenuBarIcon") var showMenuBarIcon: Bool = true
     @AppStorage("showBatteryInHeader") var showBatteryInHeader: Bool = true
     @AppStorage("hideInFullscreen") var hideInFullscreen: Bool = false
+    @AppStorage("notchUIMode") var notchUIModeRaw: String = NotchUIMode.auto.rawValue
+
+    var notchUIMode: NotchUIMode {
+        get { NotchUIMode(rawValue: notchUIModeRaw) ?? .auto }
+        set {
+            notchUIModeRaw = newValue.rawValue
+            objectWillChange.send()
+        }
+    }
 
     var launchAtLogin: Bool {
         get { SMAppService.mainApp.status == .enabled }
@@ -34,7 +52,7 @@ final class SettingsManager: ObservableObject {
                     try SMAppService.mainApp.unregister()
                 }
             } catch {
-                print("LaunchAtLogin error: \(error)")
+                Logger(subsystem: "com.dompsk.happybar", category: "settings").error("LaunchAtLogin error: \(error.localizedDescription)")
             }
             objectWillChange.send()
         }
@@ -56,6 +74,9 @@ final class SettingsManager: ObservableObject {
 
     // Shortcuts
     @AppStorage("enableGlobalShortcut") var enableGlobalShortcut: Bool = true
+
+    // Clipboard
+    @AppStorage("clipboardTrackingEnabled") var clipboardTrackingEnabled: Bool = true
 
     private init() {}
 

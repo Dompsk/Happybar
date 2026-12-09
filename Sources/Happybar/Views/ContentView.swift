@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import SwiftUI
 import UniformTypeIdentifiers
+import HappybarCore
 
 final class HoverHolder: ObservableObject {
     var openWork: DispatchWorkItem?
@@ -22,6 +23,18 @@ struct ContentView: View {
 
     private var showLiveActivity: Bool {
         !appState.isExpanded && settings.showLiveActivity && np.hasTrack
+    }
+
+    private var hasNotch: Bool {
+        (NSScreen.main ?? NSScreen.screens.first)?.safeAreaInsets.top ?? 0 > 0
+    }
+
+    private var usePillMode: Bool {
+        switch settings.notchUIMode {
+        case .pill: return true
+        case .notch: return false
+        case .auto: return !hasNotch
+        }
     }
 
     private var notchWidth: CGFloat {
@@ -46,7 +59,8 @@ struct ContentView: View {
     }
 
     private var expandedTopPadding: CGFloat {
-        screenNotchHeight > 0 ? screenNotchHeight + 8 : 14
+        if usePillMode { return 12 }
+        return screenNotchHeight > 0 ? screenNotchHeight + 8 : 14
     }
 
     private var notchHeight: CGFloat {
@@ -63,15 +77,32 @@ struct ContentView: View {
         if appState.isSneakPeekVisible && np.hasTrack {
             return 58
         }
+        if usePillMode { return 32 }
         return max(32, screenNotchHeight)
     }
 
     private var topCornerRadius: CGFloat {
-        appState.isExpanded ? 19 : 6
+        if usePillMode {
+            return appState.isExpanded ? 19 : 16
+        }
+        return appState.isExpanded ? 19 : 6
     }
 
     private var bottomCornerRadius: CGFloat {
         appState.isExpanded ? 24 : 14
+    }
+
+    private var currentShape: AnyShape {
+        if usePillMode {
+            return AnyShape(UnevenRoundedRectangle(
+                topLeadingRadius: topCornerRadius,
+                bottomLeadingRadius: bottomCornerRadius,
+                bottomTrailingRadius: bottomCornerRadius,
+                topTrailingRadius: topCornerRadius,
+                style: .continuous
+            ))
+        }
+        return AnyShape(NotchShape(topCornerRadius: topCornerRadius, bottomCornerRadius: bottomCornerRadius))
     }
 
     private var notchAnimation: Animation {
@@ -99,7 +130,7 @@ struct ContentView: View {
                                 _ = provider.loadObject(ofClass: URL.self) { url, _ in
                                     guard let url else { return }
                                     Task { @MainActor in
-                                        ShelfManager.shared.add(urls: [url])
+                                        ShelfStore.shared.add(urls: [url])
                                     }
                                 }
                             }
@@ -118,7 +149,7 @@ struct ContentView: View {
             }
             .frame(width: notchWidth, height: notchHeight, alignment: .top)
             .background(
-                NotchShape(topCornerRadius: topCornerRadius, bottomCornerRadius: bottomCornerRadius)
+                currentShape
                     .fill(Color.black)
                     .shadow(
                         color: .black.opacity(appState.isExpanded ? 0.55 : 0.32),
@@ -127,12 +158,12 @@ struct ContentView: View {
                         y: appState.isExpanded ? 8 : 2
                     )
             )
-            .clipShape(NotchShape(topCornerRadius: topCornerRadius, bottomCornerRadius: bottomCornerRadius))
+            .clipShape(currentShape)
             .overlay(
-                NotchShape(topCornerRadius: topCornerRadius, bottomCornerRadius: bottomCornerRadius)
+                currentShape
                     .stroke(Color.white.opacity(appState.isExpanded ? 0.12 : 0.06), lineWidth: 0.8)
             )
-            .contentShape(NotchShape(topCornerRadius: topCornerRadius, bottomCornerRadius: bottomCornerRadius))
+            .contentShape(currentShape)
             .onHover { hovering in
                 handleHover(hovering)
             }
@@ -280,11 +311,7 @@ struct ContentView: View {
                 case .airdrop:
                     AirDropView()
                 case .files:
-                    VStack(alignment: .leading, spacing: 10) {
-                        ImageStrip(items: monitor.recentImages)
-                        Divider().background(Color.white.opacity(0.1))
-                        FileListView(items: monitor.recentFiles)
-                    }
+                    DownloadsView()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -352,6 +379,7 @@ private struct HeaderIconButton: View {
         }
         .buttonStyle(NotchPressButtonStyle())
         .help(helpText)
+        .accessibilityLabel(helpText)
         .onHover { hoverState.isHovered = $0 }
     }
 }

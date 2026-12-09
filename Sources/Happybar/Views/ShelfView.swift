@@ -1,13 +1,14 @@
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
+import HappybarCore
 
 private final class ShelfDropState: ObservableObject {
     @Published var isTargeted = false
 }
 
 struct ShelfView: View {
-    @StateObject private var shelf = ShelfManager.shared
+    @StateObject private var shelf = ShelfStore.shared
     @StateObject private var dropState = ShelfDropState()
 
     var body: some View {
@@ -23,6 +24,7 @@ struct ShelfView: View {
                 if !shelf.items.isEmpty {
                     Button {
                         shelf.clear()
+                        SettingsManager.shared.performHaptic(.generic)
                     } label: {
                         Text("Clear")
                             .font(.system(size: 10.5, weight: .medium))
@@ -34,6 +36,12 @@ struct ShelfView: View {
                     }
                     .buttonStyle(NotchPressButtonStyle())
                 }
+            }
+
+            if let error = shelf.lastError {
+                Text(error)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.orange)
             }
 
             if shelf.items.isEmpty {
@@ -66,6 +74,7 @@ struct ShelfView: View {
                         ForEach(shelf.items) { item in
                             ShelfItemCard(item: item) {
                                 shelf.remove(item)
+                                SettingsManager.shared.performHaptic(.generic)
                             }
                         }
                     }
@@ -89,13 +98,12 @@ struct ShelfView: View {
     }
 
     private func handleDrop(providers: [NSItemProvider]) -> Bool {
-        for provider in providers {
-            if provider.canLoadObject(ofClass: URL.self) {
-                _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                    guard let url else { return }
-                    Task { @MainActor in
-                        ShelfManager.shared.add(urls: [url])
-                    }
+        for provider in providers where provider.canLoadObject(ofClass: URL.self) {
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                guard let url else { return }
+                Task { @MainActor in
+                    ShelfStore.shared.add(urls: [url])
+                    SettingsManager.shared.performHaptic(.alignment)
                 }
             }
         }
@@ -110,26 +118,44 @@ private struct ShelfItemCard: View {
     var body: some View {
         ZStack(alignment: .topTrailing) {
             VStack(spacing: 6) {
-                Image(nsImage: iconForFile(item.url))
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 44, height: 44)
-                Text(item.name)
+                if let url = item.url {
+                    Image(nsImage: CachedIcon.icon(for: url))
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 44, height: 44)
+                } else {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 28))
+                        .foregroundStyle(.orange)
+                        .frame(width: 44, height: 44)
+                }
+                Text(item.displayName)
                     .font(.system(size: 10))
-                    .foregroundStyle(.white.opacity(0.85))
+                    .foregroundStyle(.white.opacity(item.isAvailable ? 0.85 : 0.55))
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .frame(width: 68)
+                if !item.isAvailable {
+                    Text("Unavailable")
+                        .font(.system(size: 8.5))
+                        .foregroundStyle(.orange.opacity(0.85))
+                }
             }
             .padding(8)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.06)))
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .onDrag { NSItemProvider(contentsOf: item.url) ?? NSItemProvider() }
-            .onTapGesture { NSWorkspace.shared.open(item.url) }
+            .onTapGesture {
+                if let url = item.url { NSWorkspace.shared.open(url) }
+            }
+            .accessibilityLabel(item.displayName)
+            .onDrag {
+                if let url = item.url {
+                    return NSItemProvider(contentsOf: url) ?? NSItemProvider()
+                }
+                return NSItemProvider()
+            }
 
-            Button {
-                onRemove()
-            } label: {
+            Button { onRemove() } label: {
                 Image(systemName: "xmark.circle.fill")
                     .font(.system(size: 13))
                     .foregroundStyle(.white.opacity(0.65))
@@ -139,10 +165,21 @@ private struct ShelfItemCard: View {
             .offset(x: 4, y: -4)
         }
     }
+}
 
-    private func iconForFile(_ url: URL) -> NSImage {
+// MARK: - Icon cache
+
+private final class CachedIcon {
+    @MainActor static let cache = NSCache<NSString, NSImage>()
+
+    @MainActor static func icon(for url: URL) -> NSImage {
+        let key = url.path as NSString
+        if let cached = cache.object(forKey: key) {
+            return cached
+        }
         let icon = NSWorkspace.shared.icon(forFile: url.path)
         icon.size = NSSize(width: 64, height: 64)
+        cache.setObject(icon, forKey: key)
         return icon
     }
 }

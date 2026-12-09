@@ -1,4 +1,5 @@
 import Foundation
+import HappybarCore
 
 @MainActor
 final class DownloadsMonitor: ObservableObject {

@@ -1,4 +1,5 @@
 import SwiftUI
+import HappybarCore
 
 struct ImageStrip: View {
     let items: [DownloadItem]

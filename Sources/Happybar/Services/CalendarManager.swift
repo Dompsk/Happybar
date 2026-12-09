@@ -1,6 +1,7 @@
 import Combine
 import EventKit
 import Foundation
+import os
 import SwiftUI
 
 struct CalendarEventItem: Identifiable, Hashable {
@@ -40,7 +41,7 @@ final class CalendarManager: ObservableObject {
     func checkStatus() {
         let status = EKEventStore.authorizationStatus(for: .event)
         authorizationStatus = status
-        isAuthorized = (status == .fullAccess || status == .authorized)
+        isAuthorized = (status == .fullAccess)
         if isAuthorized {
             loadEvents(for: selectedDate)
         }
@@ -56,7 +57,7 @@ final class CalendarManager: ObservableObject {
                     loadEvents(for: selectedDate)
                 }
             } catch {
-                print("Calendar access error: \(error)")
+                Logger(subsystem: "com.dompsk.happybar", category: "calendar").error("Calendar access error: \(error.localizedDescription)")
             }
         }
     }

@@ -1,6 +1,7 @@
 import AppKit
 import ImageIO
 import SwiftUI
+import HappybarCore
 
 @MainActor
 final class ThumbnailCache {

@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import Foundation
+import os
 
 @MainActor
 final class NowPlayingController: ObservableObject {
@@ -18,6 +19,8 @@ final class NowPlayingController: ObservableObject {
     private var process: Process?
     private var pipe: Pipe?
     private var buffer = ""
+    private var pendingOutput = ""
+    private var flushTask: Task<Void, Never>?
     private var progressTimer: Timer?
     private var lastTrackKey: String = ""
     private var wakeObserver: NSObjectProtocol?
@@ -81,6 +84,8 @@ final class NowPlayingController: ObservableObject {
 
     private func restartStreaming() {
         restartTask?.cancel()
+        flushTask?.cancel()
+        flushTask = nil
         pipe?.fileHandleForReading.readabilityHandler = nil
         if let proc = process, proc.isRunning {
             proc.terminate()
@@ -88,6 +93,7 @@ final class NowPlayingController: ObservableObject {
         process = nil
         pipe = nil
         buffer = ""
+        pendingOutput = ""
         startStreaming()
     }
 
@@ -102,7 +108,7 @@ final class NowPlayingController: ObservableObject {
 
     private func startStreaming() {
         guard let scriptURL, let frameworkPath else {
-            print("NowPlaying: adapter not found in bundle")
+            Logger(subsystem: "com.dompsk.happybar", category: "nowplaying").error("NowPlaying: adapter not found in bundle")
             return
         }
         let proc = Process()
@@ -119,13 +125,14 @@ final class NowPlayingController: ObservableObject {
             if data.isEmpty {
                 handle.readabilityHandler = nil
                 Task { @MainActor [weak self] in
+                    self?.flushPendingOutput()
                     self?.scheduleReconnect()
                 }
                 return
             }
             if let chunk = String(data: data, encoding: .utf8) {
-                Task { @MainActor in
-                    self?.handleChunk(chunk)
+                Task { @MainActor [weak self] in
+                    self?.enqueueOutput(chunk)
                 }
             }
         }
@@ -133,7 +140,25 @@ final class NowPlayingController: ObservableObject {
         do {
             try proc.run()
         } catch {
-            print("NowPlaying: failed to launch adapter: \(error)")
+            Logger(subsystem: "com.dompsk.happybar", category: "nowplaying").error("NowPlaying: failed to launch adapter: \(error.localizedDescription)")
+        }
+    }
+
+    private func enqueueOutput(_ chunk: String) {
+        pendingOutput.append(chunk)
+        guard flushTask == nil else { return }
+        flushTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(50))
+            self?.flushPendingOutput()
+        }
+    }
+
+    private func flushPendingOutput() {
+        let chunk = pendingOutput
+        pendingOutput = ""
+        flushTask = nil
+        if !chunk.isEmpty {
+            handleChunk(chunk)
         }
     }
 

@@ -1,25 +1,59 @@
 import AppKit
 import Combine
 import Foundation
-
-struct ClipboardEntry: Identifiable, Hashable {
-    let id = UUID()
-    let text: String
-    let date: Date
-}
+import HappybarCore
 
 @MainActor
 final class ClipboardManager: ObservableObject {
     static let shared = ClipboardManager()
 
     @Published var entries: [ClipboardEntry] = []
+    @Published var isPaused: Bool = false
 
+    private var history = ClipboardHistory(maxEntries: 20)
     private var lastChangeCount: Int = NSPasteboard.general.changeCount
     private var timer: Timer?
-    private let maxEntries = 20
 
     private init() {
-        captureCurrent()
+        let enabled = SettingsManager.shared.clipboardTrackingEnabled
+        isPaused = !enabled
+        history = ClipboardHistory(maxEntries: 20)
+        entries = history.entries
+        captureCurrentIfNeeded()
+        if enabled {
+            startTimer()
+        }
+    }
+
+    // MARK: - Tracking control
+
+    func setTrackingEnabled(_ enabled: Bool) {
+        SettingsManager.shared.clipboardTrackingEnabled = enabled
+        if enabled {
+            resumeTracking()
+        } else {
+            pauseTracking()
+        }
+    }
+
+    func pauseTracking() {
+        isPaused = true
+        timer?.invalidate()
+        timer = nil
+        SettingsManager.shared.clipboardTrackingEnabled = false
+    }
+
+    func resumeTracking() {
+        isPaused = false
+        SettingsManager.shared.clipboardTrackingEnabled = true
+        // Reset the baseline so we wait for a new copy instead of capturing
+        // the value already present on the pasteboard.
+        lastChangeCount = NSPasteboard.general.changeCount
+        startTimer()
+    }
+
+    private func startTimer() {
+        timer?.invalidate()
         let t = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.checkPasteboard()
@@ -30,6 +64,7 @@ final class ClipboardManager: ObservableObject {
     }
 
     private func checkPasteboard() {
+        guard !isPaused else { return }
         let count = NSPasteboard.general.changeCount
         guard count != lastChangeCount else { return }
         lastChangeCount = count
@@ -37,16 +72,22 @@ final class ClipboardManager: ObservableObject {
     }
 
     private func captureCurrent() {
+        guard !isPaused else { return }
         guard let str = NSPasteboard.general.string(forType: .string) else { return }
-        let trimmed = str.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-
-        entries.removeAll { $0.text == str }
-        entries.insert(ClipboardEntry(text: str, date: Date()), at: 0)
-        if entries.count > maxEntries {
-            entries = Array(entries.prefix(maxEntries))
+        if history.add(str) {
+            entries = history.entries
         }
     }
+
+    private func captureCurrentIfNeeded() {
+        guard !isPaused else { return }
+        guard let str = NSPasteboard.general.string(forType: .string) else { return }
+        _ = history.add(str)
+        entries = history.entries
+        lastChangeCount = NSPasteboard.general.changeCount
+    }
+
+    // MARK: - Actions
 
     func copy(_ entry: ClipboardEntry) {
         NSPasteboard.general.clearContents()
@@ -56,11 +97,13 @@ final class ClipboardManager: ObservableObject {
     }
 
     func remove(_ entry: ClipboardEntry) {
-        entries.removeAll { $0.id == entry.id }
+        history.remove(id: entry.id)
+        entries = history.entries
     }
 
     func clear() {
-        entries.removeAll()
+        history.clear()
+        entries = history.entries
         SettingsManager.shared.performHaptic(.generic)
     }
 }

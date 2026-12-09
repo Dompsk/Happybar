@@ -34,7 +34,9 @@ struct AirDropView: View {
                             Button("Share / AirDrop") { share() }
                                 .buttonStyle(.borderedProminent)
                                 .controlSize(.small)
+                                .accessibilityLabel("Share or AirDrop files")
                             Button("Clear") { h.droppedURLs.removeAll() }
+                                .accessibilityLabel("Clear dropped files")
                                 .buttonStyle(.plain)
                                 .font(.system(size: 10.5))
                                 .foregroundStyle(.white.opacity(0.6))

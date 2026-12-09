@@ -1,4 +1,5 @@
 import SwiftUI
+import HappybarCore
 
 private final class CopiedFeedbackState: ObservableObject {
     @Published var copiedId: UUID?
@@ -18,6 +19,23 @@ struct ClipboardView: View {
                     .font(.system(size: 10.5))
                     .foregroundStyle(.white.opacity(0.45))
                 Spacer()
+                Button {
+                    if clipboard.isPaused {
+                        clipboard.resumeTracking()
+                    } else {
+                        clipboard.pauseTracking()
+                    }
+                } label: {
+                    Text(clipboard.isPaused ? "Resume" : "Pause")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(clipboard.isPaused ? .green : .white.opacity(0.65))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(Color.white.opacity(0.08)))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(NotchPressButtonStyle())
+
                 if !clipboard.entries.isEmpty {
                     Button {
                         clipboard.clear()
@@ -36,10 +54,10 @@ struct ClipboardView: View {
 
             if clipboard.entries.isEmpty {
                 VStack(spacing: 6) {
-                    Image(systemName: "doc.on.clipboard")
+                    Image(systemName: clipboard.isPaused ? "pause.circle" : "doc.on.clipboard")
                         .font(.system(size: 24))
                         .foregroundStyle(.white.opacity(0.35))
-                    Text("No copied text yet")
+                    Text(clipboard.isPaused ? "Tracking paused" : "No copied text yet")
                         .font(.system(size: 12))
                         .foregroundStyle(.white.opacity(0.6))
                 }

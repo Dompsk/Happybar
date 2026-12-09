@@ -34,16 +34,37 @@ final class MiniPlayerManager: ObservableObject {
 
         SettingsManager.shared.performHaptic(.alignment)
         let title = NowPlayingController.shared.title
-        let elapsed = Int(NowPlayingController.shared.elapsedTime)
         videoTitle = title.isEmpty ? "Mini Player" : title
+
+        // Capture timing/state up front so the Mini Player can start near the
+        // current playback position without pausing the browser during detection.
+        let preferredBundleId = NowPlayingController.shared.bundleIdentifier
+        let startElapsed = NowPlayingController.shared.elapsedTime
+        let startTime = Date()
+        let wasPlaying = NowPlayingController.shared.isPlaying
+        let duration = NowPlayingController.shared.duration
+
+        // Show the panel immediately (with a loading state) so the tap feels
+        // instant instead of waiting for AppleScript/browser detection.
+        self.open(url: nil)
 
         // Try to detect the active YouTube URL from running browsers
         Task.detached(priority: .userInitiated) {
-            let detectedURL = Self.detectBrowserYouTubeURL()
+            let detectedURL = Self.detectBrowserYouTubeURL(preferredBundleId: preferredBundleId)
             await MainActor.run {
-                if let urlStr = detectedURL, let embedURL = Self.makeYouTubeEmbedURL(from: urlStr, startSeconds: elapsed) {
-                    // Pause browser playback so audio doesn't double-play
-                    if NowPlayingController.shared.isPlaying {
+                if let urlStr = detectedURL, let embedURL = Self.makeYouTubeEmbedURL(
+                    from: urlStr,
+                    startSeconds: {
+                        let raw = wasPlaying
+                            ? (startElapsed + Date().timeIntervalSince(startTime))
+                            : startElapsed
+                        let clamped = duration > 0 ? min(raw, duration) : raw
+                        return max(0, Int(clamped))
+                    }()
+                ) {
+                    // Pause browser playback only once the matching Mini Player
+                    // URL is ready, minimizing the audible gap.
+                    if wasPlaying {
                         NowPlayingController.shared.pause()
                     }
                     self.open(url: embedURL)
@@ -60,7 +81,7 @@ final class MiniPlayerManager: ObservableObject {
         }
     }
 
-    func open(url: URL) {
+    func open(url: URL?) {
         currentURL = url
 
         if let panel {
@@ -143,7 +164,16 @@ final class MiniPlayerManager: ObservableObject {
 
     // MARK: - Browser YouTube URL Detection
 
-    private nonisolated static func detectBrowserYouTubeURL() -> String? {
+    private nonisolated static func detectBrowserYouTubeURL(preferredBundleId: String = "") -> String? {
+        let preferredApp: String? = {
+            let lower = preferredBundleId.lowercased()
+            if lower.contains("chrome") { return "Google Chrome" }
+            if lower.contains("safari") { return "Safari" }
+            if lower.contains("arc") || lower.contains("thebrowser") { return "Arc" }
+            if lower.contains("brave") { return "Brave Browser" }
+            return nil
+        }()
+
         let scripts: [(app: String, script: String)] = [
             ("Google Chrome", """
                 tell application "System Events"
@@ -211,7 +241,12 @@ final class MiniPlayerManager: ObservableObject {
             """)
         ]
 
-        for item in scripts {
+        var orderedScripts = scripts
+        if let preferredApp {
+            orderedScripts.sort { lhs, _ in lhs.app == preferredApp }
+        }
+
+        for item in orderedScripts {
             if let result = runAppleScript(item.script), !result.isEmpty {
                 return result
             }
@@ -463,7 +498,7 @@ private struct MiniWebView: NSViewRepresentable {
             autoPlayed = false;
             applyStyle();
         });
-        setInterval(applyStyle, 1000);
+        setInterval(applyStyle, 2000);
     })();
     """
 

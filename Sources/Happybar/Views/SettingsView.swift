@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import SwiftUI
 
 enum SettingsSection: String, CaseIterable, Identifiable {
@@ -190,7 +191,20 @@ struct SettingsView: View {
                 )
             }
 
-            SettingsCard(title: "Appearance & System") {
+            SettingsCard(title: "Display Mode") {
+        Picker("UI Mode", selection: $settings.notchUIMode) {
+            ForEach(NotchUIMode.allCases) { mode in
+                Text(mode.rawValue).tag(mode)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        Text("Auto detects whether this Mac has a notch and switches between notch and pill UI.")
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+    }
+
+    SettingsCard(title: "Appearance & System") {
                 ToggleRow(
                     title: "Haptic feedback",
                     subtitle: "Subtle trackpad tap when opening or pressing controls",
@@ -285,6 +299,25 @@ struct SettingsView: View {
                 )
             }
 
+            SettingsCard(title: "Permissions") {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Accessibility")
+                            .font(.system(size: 13, weight: .medium))
+                        Text(AXIsProcessTrusted() ? "Granted — global shortcuts can be used from other apps." : "Not granted — open System Settings to enable global shortcuts.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Open System Settings") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+
             SettingsCard(title: "Command Reference") {
                 ShortcutRow(title: "Toggle Notch Open / Close", keys: ["⌥", "Space"])
                 Divider().opacity(0.35)
@@ -344,6 +377,11 @@ struct SettingsView: View {
                     .buttonStyle(.bordered)
 
                     Spacer()
+
+                    Button("Check for Updates") {
+                        UpdateChecker.shared.checkForUpdates(userInitiated: true)
+                    }
+                    .buttonStyle(.bordered)
 
                     Button("Reset Defaults") {
                         settings.openOnHover = true

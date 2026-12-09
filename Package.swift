@@ -4,10 +4,23 @@ import PackageDescription
 let package = Package(
     name: "Happybar",
     platforms: [.macOS(.v14)],
+    products: [
+        .library(name: "HappybarCore", targets: ["HappybarCore"])
+    ],
     targets: [
+        .target(
+            name: "HappybarCore",
+            path: "Sources/HappybarCore"
+        ),
         .executableTarget(
             name: "Happybar",
+            dependencies: ["HappybarCore"],
             path: "Sources/Happybar"
+),
+        .testTarget(
+            name: "HappybarCoreTests",
+            dependencies: ["HappybarCore"],
+            path: "Tests/HappybarCoreTests"
         )
     ]
 )

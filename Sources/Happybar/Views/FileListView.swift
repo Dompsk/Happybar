@@ -1,4 +1,5 @@
 import SwiftUI
+import HappybarCore
 
 struct FileListView: View {
     let items: [DownloadItem]
