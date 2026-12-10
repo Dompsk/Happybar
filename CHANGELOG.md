@@ -39,6 +39,9 @@ All notable changes to Happybar are documented here. Versions are grouped by rel
     back to Desktop; recognises English, Thai and other localised names)
   - Screenshots appear instantly via a folder watcher, support drag-out,
     open, Reveal in Finder and Copy Path, and follow the search/filter state
+  - Every recent file, image and screenshot now shows its download
+    date/time (system locale format) next to its size/name, with the
+    full timestamp also available as a tooltip
 - Smoke test checklist (`docs/SMOKE_TEST.md`)
 - Development plan for non-notch Macs (`docs/NOTCHLESS_MAC_PLAN.md`)
 - Core logic tests (`Tests/HappybarCoreTests`)

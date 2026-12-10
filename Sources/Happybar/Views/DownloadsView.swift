@@ -248,7 +248,8 @@ struct DownloadsView: View {
                                     pasteboard.setString(item.url.path, forType: .string)
                                 }
                             }
-                            .accessibilityLabel(item.name)
+                            .help("\(item.name) · \(DownloadDateText.string(from: item.modifiedDate))")
+                            .accessibilityLabel("\(item.name), \(DownloadDateText.string(from: item.modifiedDate))")
                         }
                     }
                     .padding(.vertical, 2)

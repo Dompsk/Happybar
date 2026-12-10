@@ -1,6 +1,21 @@
 import SwiftUI
 import HappybarCore
 
+/// Shared formatter for download/screenshot timestamps (system locale,
+/// e.g. "9 Dec 2026 at 14:32"). One static instance shared by all rows/views.
+enum DownloadDateText {
+    private static let formatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        return formatter
+    }()
+
+    static func string(from date: Date) -> String {
+        formatter.string(from: date)
+    }
+}
+
 struct FileListView: View {
     let items: [DownloadItem]
     var body: some View {
@@ -31,14 +46,16 @@ struct FileListView: View {
                                         .foregroundStyle(.white.opacity(0.92))
                                         .lineLimit(1)
                                         .truncationMode(.middle)
-                                    Text(formatSize(item.size))
+                                    Text("\(formatSize(item.size)) · \(DownloadDateText.string(from: item.modifiedDate))")
                                         .font(.system(size: 9.5))
                                         .foregroundStyle(.white.opacity(0.5))
+                                        .lineLimit(1)
                                 }
                                 Spacer()
                             }
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
+                            .help("\(item.name) · \(DownloadDateText.string(from: item.modifiedDate))")
                             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.05)))
                             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                             .onDrag { NSItemProvider(contentsOf: item.url) ?? NSItemProvider() }

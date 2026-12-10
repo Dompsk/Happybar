@@ -32,6 +32,12 @@ struct ImageStrip: View {
                                     .lineLimit(1)
                                     .truncationMode(.middle)
                                     .frame(width: 62)
+                                Text(DownloadDateText.string(from: item.modifiedDate))
+                                    .font(.system(size: 8.5))
+                                    .foregroundStyle(.white.opacity(0.4))
+                                    .lineLimit(1)
+                                    .frame(width: 62)
+                                    .help("\(item.name) · \(DownloadDateText.string(from: item.modifiedDate))")
                             }
                             .padding(.vertical, 4)
                             .padding(.horizontal, 4)
