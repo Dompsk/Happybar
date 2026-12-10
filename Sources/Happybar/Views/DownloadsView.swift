@@ -8,6 +8,7 @@ private final class DownloadsViewState: ObservableObject {
 
 struct DownloadsView: View {
     @StateObject private var monitor = DownloadsMonitor.shared
+    @StateObject private var screenshots = ScreenshotsMonitor.shared
     @StateObject private var state = DownloadsViewState()
 
     private var filteredImages: [DownloadItem] {
@@ -18,54 +19,27 @@ struct DownloadsView: View {
         DownloadFiltering.filteredFiles(monitor.recentFiles, filter: state.filter, searchText: state.searchText)
     }
 
+    /// Screenshots are images, so they follow the Images side of the filter
+    /// (shown for All/Images, hidden for Files) and the search text.
+    private var filteredScreenshots: [DownloadItem] {
+        guard state.filter.includesImages else { return [] }
+        return screenshots.recentScreenshots.filter {
+            DownloadFiltering.matches($0, searchText: state.searchText)
+        }
+    }
+
     private var hasAnyDownloads: Bool {
         !monitor.recentImages.isEmpty || !monitor.recentFiles.isEmpty
     }
 
-    private var hasMatches: Bool {
+    private var hasDownloadMatches: Bool {
         !filteredImages.isEmpty || !filteredFiles.isEmpty
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.white.opacity(0.5))
-                TextField("Search downloads", text: $state.searchText)
-                    .textFieldStyle(.plain)
-                    .foregroundStyle(.white)
-                if !state.searchText.isEmpty {
-                    Button {
-                        state.searchText = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.white.opacity(0.5))
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.06)))
-
-            HStack(spacing: 6) {
-                ForEach(DownloadFilter.allCases, id: \.self) { option in
-                    Button {
-                        state.filter = option
-                    } label: {
-                        Text(option.rawValue)
-                            .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(state.filter == option ? .white : .white.opacity(0.65))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .background(
-                                Capsule().fill(state.filter == option ? Color.blue.opacity(0.35) : Color.white.opacity(0.06))
-                            )
-                    }
-                    .buttonStyle(.plain)
-                }
-                Spacer()
-            }
+            searchField
+            filterChips
 
             if let error = monitor.lastError {
                 Text(error)
@@ -73,25 +47,173 @@ struct DownloadsView: View {
                     .foregroundStyle(.orange)
             }
 
+            HStack(alignment: .top, spacing: 14) {
+                downloadsPane
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                Divider()
+                    .background(Color.white.opacity(0.1))
+
+                screenshotsPane
+                    .frame(width: 252, alignment: .leading)
+            }
+            .frame(maxHeight: .infinity, alignment: .topLeading)
+        }
+    }
+
+    // MARK: - Search & filters (full width)
+
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.white.opacity(0.5))
+            TextField("Search downloads", text: $state.searchText)
+                .textFieldStyle(.plain)
+                .foregroundStyle(.white)
+            if !state.searchText.isEmpty {
+                Button {
+                    state.searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.white.opacity(0.5))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.06)))
+    }
+
+    private var filterChips: some View {
+        HStack(spacing: 6) {
+            ForEach(DownloadFilter.allCases, id: \.self) { option in
+                Button {
+                    state.filter = option
+                } label: {
+                    Text(option.rawValue)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(state.filter == option ? .white : .white.opacity(0.65))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(
+                            Capsule().fill(state.filter == option ? Color.blue.opacity(0.35) : Color.white.opacity(0.06))
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Filter: \(option.rawValue)")
+            }
+            Spacer()
+        }
+    }
+
+    // MARK: - Left: Recent Downloads
+
+    private var downloadsPane: some View {
+        Group {
             if !hasAnyDownloads {
                 Text("No recent downloads")
                     .font(.system(size: 11))
                     .foregroundStyle(.gray)
                     .padding(.vertical, 6)
-            } else if !hasMatches {
+            } else if !hasDownloadMatches {
                 Text("No matches for “\(state.searchText)”")
                     .font(.system(size: 11))
                     .foregroundStyle(.gray)
                     .padding(.vertical, 6)
             } else {
-                if state.filter.includesImages && !filteredImages.isEmpty {
-                    ImageStrip(items: filteredImages)
+                VStack(alignment: .leading, spacing: 10) {
+                    if state.filter.includesImages && !filteredImages.isEmpty {
+                        ImageStrip(items: filteredImages)
+                    }
+                    if state.filter == .all && !filteredImages.isEmpty && !filteredFiles.isEmpty {
+                        Divider().background(Color.white.opacity(0.1))
+                    }
+                    if state.filter.includesFiles && !filteredFiles.isEmpty {
+                        FileListView(items: filteredFiles)
+                    }
                 }
-                if state.filter == .all && !filteredImages.isEmpty && !filteredFiles.isEmpty {
-                    Divider().background(Color.white.opacity(0.1))
+            }
+        }
+    }
+
+    // MARK: - Right: Latest screenshots (⌘⇧3)
+
+    private var screenshotsPane: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Image(systemName: "camera.viewfinder")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.7))
+                Text("Screenshots")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.9))
+                Spacer()
+                Text("\(screenshots.recentScreenshots.count)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.gray)
+            }
+
+            if let error = screenshots.lastError {
+                Text(error)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.orange)
+            }
+
+            if filteredScreenshots.isEmpty {
+                VStack(spacing: 6) {
+                    Image(systemName: "camera.viewfinder")
+                        .font(.system(size: 24))
+                        .foregroundStyle(.white.opacity(0.35))
+                    Text(screenshots.recentScreenshots.isEmpty ? "No screenshots yet" : "No matches")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.6))
+                    if screenshots.recentScreenshots.isEmpty {
+                        Text("Press ⌘⇧3 to capture")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.white.opacity(0.45))
+                    }
                 }
-                if state.filter.includesFiles && !filteredFiles.isEmpty {
-                    FileListView(items: filteredFiles)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityLabel("No screenshots yet. Press Command Shift 3 to capture.")
+            } else {
+                ScrollView {
+                    LazyVGrid(
+                        columns: [
+                            GridItem(.flexible(), spacing: 10),
+                            GridItem(.flexible(), spacing: 10),
+                            GridItem(.flexible(), spacing: 10)
+                        ],
+                        spacing: 10
+                    ) {
+                        ForEach(filteredScreenshots) { item in
+                            VStack(spacing: 4) {
+                                FileThumbnail(item: item, size: 64)
+                                Text(item.name)
+                                    .font(.system(size: 9))
+                                    .foregroundStyle(.white.opacity(0.65))
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .contentShape(Rectangle())
+                            .onDrag { NSItemProvider(contentsOf: item.url) ?? NSItemProvider() }
+                            .onTapGesture { NSWorkspace.shared.open(item.url) }
+                            .contextMenu {
+                                Button("Reveal in Finder") {
+                                    NSWorkspace.shared.activateFileViewerSelecting([item.url])
+                                }
+                                Button("Copy Path") {
+                                    let pasteboard = NSPasteboard.general
+                                    pasteboard.clearContents()
+                                    pasteboard.setString(item.url.path, forType: .string)
+                                }
+                            }
+                            .accessibilityLabel(item.name)
+                        }
+                    }
+                    .padding(.vertical, 2)
                 }
             }
         }

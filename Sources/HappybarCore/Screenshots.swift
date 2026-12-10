@@ -1,0 +1,48 @@
+import Foundation
+
+/// Pure logic for recognising macOS screenshot files (⌘⇧3 / ⌘⇧4 / ⌘⇧5).
+///
+/// Screenshot names are localised, e.g.:
+/// - `Screenshot 2026-12-11 at 10.00.00.png`
+/// - `Screen Shot 2026-12-11 at 10.00.00.png`
+/// - `ภาพถ่ายหน้าจอ 2569-12-11 เวลา 00.23.51.png` (Thai locale)
+public enum ScreenshotDetection {
+    public static let defaultLimit = 15
+
+    private static let namePrefixes = [
+        "screenshot",
+        "screen shot",
+        "screen capture",
+        "ภาพถ่ายหน้าจอ",
+        "ภาพหน้าจอ",
+        "แคปหน้าจอ"
+    ]
+
+    private static let imageExtensions: Set<String> = [
+        "png", "jpg", "jpeg", "gif", "heic", "heif", "webp", "tiff", "tif", "bmp"
+    ]
+
+    public static func isScreenshot(_ url: URL) -> Bool {
+        guard imageExtensions.contains(url.pathExtension.lowercased()) else { return false }
+        let name = url.lastPathComponent.lowercased()
+        return namePrefixes.contains { name.hasPrefix($0) }
+    }
+
+    /// Newest-first, capped at `limit` (15 by default).
+    public static func latest(from items: [DownloadItem], limit: Int = defaultLimit) -> [DownloadItem] {
+        items
+            .filter { isScreenshot($0.url) }
+            .sorted { $0.modifiedDate > $1.modifiedDate }
+            .prefix(max(0, limit))
+            .map { $0 }
+    }
+
+    /// Resolve the macOS screenshot folder from the `com.apple.screencapture`
+    /// `location` preference (e.g. `~/Capture`), falling back to Desktop.
+    public static func expandedLocation(_ rawLocation: String?, desktopURL: URL) -> URL {
+        guard let rawLocation else { return desktopURL }
+        let trimmed = rawLocation.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return desktopURL }
+        return URL(fileURLWithPath: (trimmed as NSString).expandingTildeInPath, isDirectory: true)
+    }
+}

@@ -34,6 +34,38 @@ final class HappybarCoreTests: XCTestCase {
         XCTAssertTrue(history.entries.isEmpty)
     }
 
+    func testScreenshotDetection() {
+        XCTAssertTrue(ScreenshotDetection.isScreenshot(URL(fileURLWithPath: "/tmp/Screenshot 2026-12-11 at 10.00.00.png")))
+        XCTAssertTrue(ScreenshotDetection.isScreenshot(URL(fileURLWithPath: "/tmp/Screen Shot 2026-12-11 at 10.00.00.png")))
+        XCTAssertTrue(ScreenshotDetection.isScreenshot(URL(fileURLWithPath: "/tmp/ภาพถ่ายหน้าจอ 2569-12-11 เวลา 00.23.51.png")))
+        XCTAssertFalse(ScreenshotDetection.isScreenshot(URL(fileURLWithPath: "/tmp/photo.png")))
+        XCTAssertFalse(ScreenshotDetection.isScreenshot(URL(fileURLWithPath: "/tmp/Screenshot notes.txt")))
+    }
+
+    func testScreenshotLatestCapsAt15NewestFirst() {
+        let base = Date(timeIntervalSince1970: 0)
+        var items: [DownloadItem] = []
+        for i in 0..<20 {
+            // Each entry needs its own URL; the name must start with the screenshot prefix.
+            let url = URL(fileURLWithPath: "/tmp/Screenshot \(i).png")
+            items.append(DownloadItem(url: url, name: url.lastPathComponent, isImage: true,
+                                      modifiedDate: base.addingTimeInterval(TimeInterval(i)), size: 1))
+        }
+        items.append(DownloadItem(url: URL(fileURLWithPath: "/tmp/not-a-screenshot.png"), name: "not-a-screenshot.png",
+                                  isImage: true, modifiedDate: base.addingTimeInterval(9999), size: 1))
+        let latest = ScreenshotDetection.latest(from: items)
+        XCTAssertEqual(latest.count, 15)
+        XCTAssertEqual(latest.first?.name, "Screenshot 19.png")
+        XCTAssertEqual(latest.last?.name, "Screenshot 5.png")
+    }
+
+    func testScreenshotFolderExpansion() {
+        let desktop = URL(fileURLWithPath: "/Users/test/Desktop", isDirectory: true)
+        XCTAssertEqual(ScreenshotDetection.expandedLocation(nil, desktopURL: desktop), desktop)
+        XCTAssertEqual(ScreenshotDetection.expandedLocation("   ", desktopURL: desktop), desktop)
+        XCTAssertEqual(ScreenshotDetection.expandedLocation("~/Capture", desktopURL: desktop).path, "/Users/test/Capture")
+    }
+
     func testShelfRecordCodableRoundTrip() throws {
         let record = ShelfRecord(lastKnownPath: "/tmp/file.txt", lastKnownName: "file.txt")
         let data = try JSONEncoder().encode(record)

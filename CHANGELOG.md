@@ -32,6 +32,13 @@ All notable changes to Happybar are documented here. Versions are grouped by rel
 - Permissions section in Settings:
   - Accessibility status
   - Button to open System Settings
+- Recent Downloads split layout:
+  - Left pane: recent downloads (search + All/Images/Files filters unchanged)
+  - Right pane: latest 15 screenshots (⌘⇧3) from the macOS screenshot folder
+    (honours the `com.apple.screencapture` location, e.g. `~/Capture`, falling
+    back to Desktop; recognises English, Thai and other localised names)
+  - Screenshots appear instantly via a folder watcher, support drag-out,
+    open, Reveal in Finder and Copy Path, and follow the search/filter state
 - Smoke test checklist (`docs/SMOKE_TEST.md`)
 - Development plan for non-notch Macs (`docs/NOTCHLESS_MAC_PLAN.md`)
 - Core logic tests (`Tests/HappybarCoreTests`)

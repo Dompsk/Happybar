@@ -68,7 +68,7 @@ struct ContentView: View {
         if appState.isExpanded {
             let base: CGFloat
             switch coordinator.currentTab {
-            case .files: base = 410
+            case .files: base = 440
             case .clipboard: base = 290
             default: base = 215
             }
