@@ -32,6 +32,12 @@
 
 ## Versioning
 - Use semantic versioning: `MAJOR.MINOR.PATCH`
+- Enable the version check hook (optional but recommended):
+  ```bash
+  git config core.hooksPath Scripts/git-hooks
+  ```
+- `Scripts/check-version.sh` verifies that `Scripts/install.sh` version is newer than the latest tag
+- `Scripts/release.sh X.Y.Z` performs the full release (bump, commit, tag, push, package, GitHub release)
 - App reads version from `CFBundleShortVersionString`
 - `install.sh` sets `CFBundleShortVersionString` and `CFBundleVersion`
 - Update checker compares installed version with GitHub release tag

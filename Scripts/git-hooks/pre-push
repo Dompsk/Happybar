@@ -1,0 +1,3 @@
+#!/bin/zsh
+# Ensure version is bumped before pushing to main/dev
+"$(dirname "$0")/../check-version.sh"
