@@ -36,11 +36,12 @@
   ```bash
   git config core.hooksPath Scripts/git-hooks
   ```
-- `Scripts/check-version.sh` verifies that `Scripts/install.sh` version is newer than the latest tag
-- `Scripts/release.sh X.Y.Z` performs the full release (bump, commit, tag, push, package, GitHub release)
-- App reads version from `CFBundleShortVersionString`
-- `install.sh` sets `CFBundleShortVersionString` and `CFBundleVersion`
-- Update checker compares installed version with GitHub release tag
+- Single source of truth: repo-root `VERSION` file. `install.sh` reads it (fallback to its `VERSION=` line) and bundles it into the app; never hard-code version literals in Swift views (use `AppVersion.current`)
+- `Scripts/check-version.sh` verifies the `VERSION` file is newer than `origin/main:VERSION`
+- `Scripts/release.sh X.Y.Z` performs the full release (bump VERSION + install.sh, commit, tag, push, verify bundle version, package `Happybar-X.Y.Z.zip`, GitHub release)
+- App reads version from `CFBundleShortVersionString`, falling back to the bundled `VERSION` resource (`AppVersion.current`)
+- `install.sh` sets `CFBundleShortVersionString` and `CFBundleVersion` from `VERSION`
+- Update checker compares installed version with the raw `VERSION` on GitHub (5s timeout), falling back to the Releases API (10s timeout); the download asset is always `Happybar-{version}.zip` (`AppVersion.assetFileName`)
 
 ## Notes
 - Keep `main` always releasable.

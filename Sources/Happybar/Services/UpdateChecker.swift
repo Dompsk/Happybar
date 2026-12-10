@@ -22,6 +22,20 @@ final class UpdateChecker: ObservableObject {
         set { defaults.set(newValue, forKey: lastCheckKey) }
     }
 
+    // Short timeouts so a hung raw/API request cannot block the check for 60s.
+    // Total worst case: ~5s (raw) + ~10s (API) before we give up / report timeout.
+    private static func makeSession(requestTimeout: TimeInterval, resourceTimeout: TimeInterval) -> URLSession {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = requestTimeout
+        config.timeoutIntervalForResource = resourceTimeout
+        config.waitsForConnectivity = false
+        return URLSession(configuration: config)
+    }
+
+    private let rawSession = UpdateChecker.makeSession(requestTimeout: 5, resourceTimeout: 5)
+    private let apiSession = UpdateChecker.makeSession(requestTimeout: 10, resourceTimeout: 15)
+    private let downloadSession = UpdateChecker.makeSession(requestTimeout: 120, resourceTimeout: 300)
+
     private init() {
         if let v = defaults.string(forKey: cachedVersionKey) {
             latestVersion = v
@@ -36,7 +50,7 @@ final class UpdateChecker: ObservableObject {
     }
 
     var currentVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+        AppVersion.current
     }
 
     func checkForUpdates(userInitiated: Bool = false) {
@@ -53,19 +67,20 @@ final class UpdateChecker: ObservableObject {
                 var assetURL: URL?
 
                 // Prefer a lightweight raw VERSION file to avoid GitHub API rate limits.
+                // Short timeout (5s): on timeout/failure we fall through to the API quickly.
                 if let rawURL = URL(string: "https://raw.githubusercontent.com/Dompsk/Happybar/main/VERSION") {
-                    if let (rawData, rawResponse) = try? await URLSession.shared.data(from: rawURL),
+                    if let (rawData, rawResponse) = try? await rawSession.data(from: rawURL),
                        (rawResponse as? HTTPURLResponse)?.statusCode == 200,
                        let rawString = String(data: rawData, encoding: .utf8) {
-                        let cleaned = rawString.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
+                        let cleaned = AppVersion.cleaned(rawString)
                         if !cleaned.isEmpty { version = cleaned }
                     }
                 }
 
                 if version == nil {
-                    // Fallback to GitHub Releases API.
+                    // Fallback to GitHub Releases API (10s request / 15s resource timeout).
                     let url = URL(string: "https://api.github.com/repos/Dompsk/Happybar/releases/latest")!
-                    let (data, response) = try await URLSession.shared.data(from: url)
+                    let (data, response) = try await apiSession.data(from: url)
                     let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
 
                     if statusCode == 403 {
@@ -80,9 +95,7 @@ final class UpdateChecker: ObservableObject {
                         throw URLError(.badServerResponse)
                     }
                     guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
-                    let tag = (json["tag_name"] as? String)?
-                        .trimmingCharacters(in: .whitespacesAndNewlines)
-                        .trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
+                    let tag = (json["tag_name"] as? String).map(AppVersion.cleaned)
                     version = tag
 
                     let urlString = json["html_url"] as? String
@@ -95,12 +108,14 @@ final class UpdateChecker: ObservableObject {
                         .flatMap(URL.init(string:))
                 }
 
+                // Construct URLs from AppVersion so the asset name always matches
+                // what release.sh uploads: Happybar-{version}.zip
                 if let v = version {
                     if releaseURL == nil {
-                        releaseURL = URL(string: "https://github.com/Dompsk/Happybar/releases/tag/v\(v)")
+                        releaseURL = AppVersion.releaseURL(for: v)
                     }
                     if assetURL == nil {
-                        assetURL = URL(string: "https://github.com/Dompsk/Happybar/releases/download/v\(v)/Happybar-\(v).zip")
+                        assetURL = AppVersion.assetURL(for: v)
                     }
                 }
 
@@ -155,7 +170,7 @@ final class UpdateChecker: ObservableObject {
             return
         }
         do {
-            let (localURL, _) = try await URLSession.shared.download(from: assetURL)
+            let (localURL, _) = try await downloadSession.download(from: assetURL)
             let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
             let zipPath = tempDir.appendingPathComponent("Happybar.zip")
@@ -237,9 +252,25 @@ final class UpdateChecker: ObservableObject {
     private func showError(_ error: Error) {
         let alert = NSAlert()
         alert.messageText = "Update Check Failed"
-        alert.informativeText = error.localizedDescription
+        alert.informativeText = Self.friendlyMessage(for: error)
         alert.addButton(withTitle: "OK")
         alert.runModal()
+    }
+
+    private static func friendlyMessage(for error: Error) -> String {
+        guard let urlError = error as? URLError else {
+            return error.localizedDescription
+        }
+        switch urlError.code {
+        case .timedOut:
+            return "The update check timed out. Please check your connection and try again."
+        case .cannotFindHost, .cannotConnectToHost, .networkConnectionLost, .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff:
+            return "No network connection. Please check your internet connection and try again."
+        case .badServerResponse, .cannotDecodeContentData, .badURL:
+            return "The update server returned an unexpected response. Please try again later."
+        default:
+            return "Could not check for updates (\(urlError.code.rawValue)). Please try again later."
+        }
     }
 
     private static func isNewer(_ candidate: String, than current: String) -> Bool {

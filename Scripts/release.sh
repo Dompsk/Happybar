@@ -23,6 +23,24 @@ git push origin "v$VERSION" --no-verify
 
 # Build and package app bundle
 bash "$PROJECT_DIR/Scripts/install.sh" >/dev/null
+
+# Verify the installed bundle actually carries this version.
+# UpdateChecker builds its download URL as Happybar-{version}.zip (AppVersion.assetFileName),
+# so the zip name below must match exactly or auto-update will 404.
+INSTALLED_VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" /Applications/Happybar.app/Contents/Info.plist)
+if [ "$INSTALLED_VERSION" != "$VERSION" ]; then
+  echo "Version mismatch: installed=$INSTALLED_VERSION expected=$VERSION"
+  exit 1
+fi
+if [ -f /Applications/Happybar.app/Contents/Resources/VERSION ]; then
+  BUNDLED_VERSION=$(tr -d ' \t\r\n' < /Applications/Happybar.app/Contents/Resources/VERSION)
+  if [ "$BUNDLED_VERSION" != "$VERSION" ]; then
+    echo "Bundled VERSION mismatch: bundled=$BUNDLED_VERSION expected=$VERSION"
+    exit 1
+  fi
+fi
+echo "Asset: Happybar-$VERSION.zip"
+
 ZIP_PATH="/tmp/Happybar-$VERSION.zip"
 rm -f "$ZIP_PATH"
 ditto -c -k --sequesterRsrc --keepParent /Applications/Happybar.app "$ZIP_PATH"

@@ -4,6 +4,11 @@ PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="Happybar"
 BUNDLE_ID="com.dompsk.happybar"
 VERSION="1.2.6"
+# Single source of truth: repo-root VERSION file overrides the fallback above.
+# release.sh keeps both in sync; install.sh always prefers VERSION.
+if [ -f "$PROJECT_DIR/VERSION" ]; then
+    VERSION=$(tr -d ' \t\r\n' < "$PROJECT_DIR/VERSION")
+fi
 BUILD_DIR="$PROJECT_DIR/.build/release"
 APP_DIR="/Applications/$APP_NAME.app"
 
@@ -20,6 +25,11 @@ chmod +x "$APP_DIR/Contents/MacOS/$APP_NAME"
 # Bundle app icon
 if [ -f "$PROJECT_DIR/Resources/AppIcon.icns" ]; then
     cp "$PROJECT_DIR/Resources/AppIcon.icns" "$APP_DIR/Contents/Resources/AppIcon.icns"
+fi
+
+# Bundle VERSION file so AppVersion.current can fall back to it if Info.plist is missing
+if [ -f "$PROJECT_DIR/VERSION" ]; then
+    cp "$PROJECT_DIR/VERSION" "$APP_DIR/Contents/Resources/VERSION"
 fi
 
 # Bundle MediaRemote adapter (for Now Playing / YouTube control, like boring.notch)
