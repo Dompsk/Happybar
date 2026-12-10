@@ -3,7 +3,7 @@ set -e
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="Happybar"
 BUNDLE_ID="com.dompsk.happybar"
-VERSION="1.2.4"
+VERSION="1.2.5"
 BUILD_DIR="$PROJECT_DIR/.build/release"
 APP_DIR="/Applications/$APP_NAME.app"
 
