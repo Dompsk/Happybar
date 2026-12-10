@@ -8,6 +8,7 @@ final class UpdateChecker: ObservableObject {
 
     @Published var latestVersion: String?
     @Published var latestURL: URL?
+    @Published var latestAssetURL: URL?
     @Published var isUpdateAvailable: Bool = false
 
     private let defaults = UserDefaults.standard
@@ -75,6 +76,12 @@ final class UpdateChecker: ObservableObject {
                 let urlString = json["html_url"] as? String
                 let releaseURL = urlString.flatMap(URL.init(string:))
 
+                let assets = json["assets"] as? [[String: Any]] ?? []
+                let assetURL = assets
+                    .compactMap { $0["browser_download_url"] as? String }
+                    .first { $0.hasSuffix(".zip") }
+                    .flatMap(URL.init(string:))
+
                 // Cache the latest known release.
                 defaults.set(version, forKey: cachedVersionKey)
                 if let releaseURL { defaults.set(releaseURL.absoluteString, forKey: cachedURLKey) }
@@ -82,9 +89,10 @@ final class UpdateChecker: ObservableObject {
                 if Self.isNewer(version, than: currentVersion) {
                     latestVersion = version
                     latestURL = releaseURL
+                    latestAssetURL = assetURL
                     isUpdateAvailable = true
                     if let releaseURL {
-                        showAlert(version: version, url: releaseURL)
+                        showAlert(version: version, url: releaseURL, assetURL: assetURL)
                     }
                 } else if userInitiated {
                     showUpToDate()
@@ -99,15 +107,91 @@ final class UpdateChecker: ObservableObject {
         }
     }
 
-    private func showAlert(version: String, url: URL) {
+    private func showAlert(version: String, url: URL, assetURL: URL?) {
         let alert = NSAlert()
         alert.messageText = "Update Available"
         alert.informativeText = "Happybar \(version) is available. You are using \(currentVersion)."
-        alert.addButton(withTitle: "Download")
+        alert.addButton(withTitle: "Download and Install")
         alert.addButton(withTitle: "Later")
         let response = alert.runModal()
         if response == .alertFirstButtonReturn {
-            NSWorkspace.shared.open(url)
+            Task {
+                await downloadAndInstall(assetURL: assetURL, fallbackURL: url)
+            }
+        }
+    }
+
+    private func downloadAndInstall(assetURL: URL?, fallbackURL: URL) async {
+        guard let assetURL else {
+            NSWorkspace.shared.open(fallbackURL)
+            return
+        }
+        do {
+            let (localURL, _) = try await URLSession.shared.download(from: assetURL)
+            let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+            let zipPath = tempDir.appendingPathComponent("Happybar.zip")
+            try FileManager.default.moveItem(at: localURL, to: zipPath)
+
+            // Extract
+            let extractDir = tempDir.appendingPathComponent("extracted")
+            try FileManager.default.createDirectory(at: extractDir, withIntermediateDirectories: true)
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+            process.arguments = ["-x", "-k", zipPath.path, extractDir.path]
+            try process.run()
+            process.waitUntilExit()
+            guard process.terminationStatus == 0 else { throw URLError(.cannotDecodeContentData) }
+
+            // Find .app
+            let enumerator = FileManager.default.enumerator(at: extractDir, includingPropertiesForKeys: nil)
+            var newAppURL: URL?
+            while let file = enumerator?.nextObject() as? URL {
+                if file.pathExtension == "app" {
+                    newAppURL = file
+                    break
+                }
+            }
+            guard let newApp = newAppURL else { throw URLError(.fileDoesNotExist) }
+
+            let targetApp = Bundle.main.bundleURL
+            let helperScript = tempDir.appendingPathComponent("install_update.sh")
+            let script = """
+            #!/bin/zsh
+            set -e
+            APP_PID=\(ProcessInfo.processInfo.processIdentifier)
+            LOG=/tmp/happybar_update.log
+            echo "helper started, waiting for $APP_PID" > $LOG
+            for i in {1..60}; do
+              if ! kill -0 $APP_PID 2>/dev/null; then break; fi
+              sleep 0.5
+            done
+            if kill -0 $APP_PID 2>/dev/null; then
+              kill -9 $APP_PID 2>/dev/null || true
+              sleep 0.5
+            fi
+            echo "app exited" >> $LOG
+            rm -rf "\(targetApp.path)"
+            mv "\(newApp.path)" "\(targetApp.path)"
+            echo "replaced" >> $LOG
+            open "\(targetApp.path)"
+            """
+            try script.write(to: helperScript, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helperScript.path)
+
+            let helper = Process()
+            helper.executableURL = URL(fileURLWithPath: "/bin/zsh")
+            helper.arguments = [helperScript.path]
+            try helper.run()
+            helper.terminationHandler = { _ in
+                // no-op
+            }
+
+            exit(0)
+        } catch {
+            _ = await MainActor.run {
+                NSWorkspace.shared.open(fallbackURL)
+            }
         }
     }
 

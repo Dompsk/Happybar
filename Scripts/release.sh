@@ -20,9 +20,15 @@ git tag -a "v$VERSION" -m "Happybar $VERSION"
 git push origin main
 git push origin "v$VERSION"
 
-# Create GitHub release (optional notes)
+# Build and package app bundle
+bash "$PROJECT_DIR/Scripts/install.sh" >/dev/null
+ZIP_PATH="/tmp/Happybar-$VERSION.zip"
+rm -f "$ZIP_PATH"
+ditto -c -k --sequesterRsrc --keepParent /Applications/Happybar.app "$ZIP_PATH"
+
+# Create GitHub release with asset
 if command -v gh >/dev/null 2>&1; then
-  gh release create "v$VERSION" --title "Happybar $VERSION" --notes "Release $VERSION. See CHANGELOG.md for details."
+  gh release create "v$VERSION" "$ZIP_PATH" --title "Happybar $VERSION" --notes "Release $VERSION. See CHANGELOG.md for details."
 fi
 
 echo "Released v$VERSION"
