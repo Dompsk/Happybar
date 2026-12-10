@@ -64,6 +64,9 @@ All notable changes to Happybar are documented here. Versions are grouped by rel
 - Accessibility labels added to header and shelf items
 
 ### Fixed
+- Screenshots pane no longer reports “No matches” when the Files filter hides it; it now says “Hidden by filter” with a hint to switch to All/Images
+- Downloads empty message distinguishes “no items for this filter” from “search found nothing” (no more empty-quote message)
+- Screenshots watcher now follows the screenshot folder if the user changes its location while Happybar is running (re-attaches on refresh, within 30s at worst)
 - Downloads filter now correctly separates images and files by `isImage`
 - Shelf persistence survives app relaunch
 - Clipboard no longer captures while paused

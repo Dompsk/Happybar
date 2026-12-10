@@ -36,6 +36,43 @@ struct DownloadsView: View {
         !filteredImages.isEmpty || !filteredFiles.isEmpty
     }
 
+    private var hasSearchText: Bool {
+        !state.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Left-pane empty message: distinguish "search found nothing" from
+    /// "this filter simply has no items" (and never show an empty quote).
+    private var downloadsEmptyMessage: String {
+        if hasSearchText {
+            return "No matches for “\(state.searchText)”"
+        }
+        switch state.filter {
+        case .images: return "No recent images"
+        case .files: return "No recent files"
+        case .all: return "No recent downloads"
+        }
+    }
+
+    /// Right-pane empty title/subtitle. `filteredScreenshots` is also empty
+    /// when the Files filter hides screenshots entirely — that must not be
+    /// reported as "No matches" while the header still shows a count.
+    private var screenshotsEmptyTitle: String {
+        if !state.filter.includesImages {
+            return "Hidden by filter"
+        }
+        return screenshots.recentScreenshots.isEmpty ? "No screenshots yet" : "No matches"
+    }
+
+    private var screenshotsEmptySubtitle: String? {
+        if !state.filter.includesImages {
+            return "Switch to All or Images to see screenshots"
+        }
+        if screenshots.recentScreenshots.isEmpty {
+            return "Press ⌘⇧3 to capture"
+        }
+        return nil
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             searchField
@@ -118,7 +155,7 @@ struct DownloadsView: View {
                     .foregroundStyle(.gray)
                     .padding(.vertical, 6)
             } else if !hasDownloadMatches {
-                Text("No matches for “\(state.searchText)”")
+                Text(downloadsEmptyMessage)
                     .font(.system(size: 11))
                     .foregroundStyle(.gray)
                     .padding(.vertical, 6)
@@ -166,17 +203,18 @@ struct DownloadsView: View {
                     Image(systemName: "camera.viewfinder")
                         .font(.system(size: 24))
                         .foregroundStyle(.white.opacity(0.35))
-                    Text(screenshots.recentScreenshots.isEmpty ? "No screenshots yet" : "No matches")
+                    Text(screenshotsEmptyTitle)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(.white.opacity(0.6))
-                    if screenshots.recentScreenshots.isEmpty {
-                        Text("Press ⌘⇧3 to capture")
+                    if let subtitle = screenshotsEmptySubtitle {
+                        Text(subtitle)
                             .font(.system(size: 10.5))
                             .foregroundStyle(.white.opacity(0.45))
+                            .multilineTextAlignment(.center)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .accessibilityLabel("No screenshots yet. Press Command Shift 3 to capture.")
+                .accessibilityLabel(screenshotsEmptySubtitle.map { "\(screenshotsEmptyTitle). \($0)" } ?? screenshotsEmptyTitle)
             } else {
                 ScrollView {
                     LazyVGrid(

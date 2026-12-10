@@ -12,6 +12,7 @@ final class ScreenshotsMonitor: ObservableObject {
 
     private var folderDescriptor: Int32 = -1
     private var watcherSource: DispatchSourceFileSystemObject?
+    private var watchedFolderURL: URL?
     private var debounceTask: Task<Void, Never>?
     private var fallbackTimer: Timer?
 
@@ -32,8 +33,18 @@ final class ScreenshotsMonitor: ObservableObject {
         fallbackTimer = timer
     }
 
+    /// Attach the filesystem watcher to the current screenshot folder.
+    /// Safe to call repeatedly: returns early if already watching that folder,
+    /// otherwise cancels the old source (its cancel handler closes the old fd)
+    /// and attaches to the new folder.
     private func startWatching() {
         let folder = Self.folderURL
+        if folder == watchedFolderURL, watcherSource != nil { return }
+
+        watcherSource?.cancel()
+        watcherSource = nil
+        watchedFolderURL = nil
+
         let fd = open(folder.path, O_EVTONLY)
         guard fd >= 0 else { return }
         folderDescriptor = fd
@@ -49,6 +60,7 @@ final class ScreenshotsMonitor: ObservableObject {
         source.setCancelHandler { close(fd) }
         source.resume()
         watcherSource = source
+        watchedFolderURL = folder
     }
 
     private func scheduleRefresh() {
@@ -61,6 +73,13 @@ final class ScreenshotsMonitor: ObservableObject {
     }
 
     func refresh() {
+        // If the user changed the screenshot location in Screenshot settings
+        // while the app is running, move the watcher to the new folder.
+        // (The 30s fallback timer guarantees this runs within 30s even if
+        // no event fires in the old folder.)
+        if Self.folderURL != watchedFolderURL {
+            startWatching()
+        }
         let folder = Self.folderURL
         Task.detached(priority: .utility) {
             let (items, error) = Self.scan(folder: folder)
