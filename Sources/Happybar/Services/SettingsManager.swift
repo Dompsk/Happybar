@@ -80,6 +80,17 @@ final class SettingsManager: ObservableObject {
 
     private init() {}
 
+    /// Best-effort removal of the Launch at Login item (used by Uninstall).
+    /// Does not throw: uninstall proceeds even if this fails.
+    func unregisterLaunchAtLogin() {
+        do {
+            try SMAppService.mainApp.unregister()
+        } catch {
+            Logger(subsystem: "com.dompsk.happybar", category: "settings").debug("LaunchAtLogin unregister skipped: \(error.localizedDescription)")
+        }
+        objectWillChange.send()
+    }
+
     func performHaptic(_ pattern: NSHapticFeedbackManager.FeedbackPattern = .alignment) {
         guard enableHaptics else { return }
         NSHapticFeedbackManager.defaultPerformer.perform(pattern, performanceTime: .default)

@@ -130,6 +130,17 @@ final class UpdateChecker: ObservableObject {
                 if let assetURL { defaults.set(assetURL.absoluteString, forKey: cachedAssetKey) }
 
                 if Self.isNewer(version, than: currentVersion) {
+                    // The raw VERSION file can be pushed before the GitHub
+                    // Release asset is uploaded. Verify the zip really exists
+                    // before telling the user to download it.
+                    let assetStatus = await assetAvailability(assetURL)
+                    if assetStatus == .missing {
+                        Logger(subsystem: "com.dompsk.happybar", category: "update").debug("Version \(version) announced but asset not published yet")
+                        if userInitiated {
+                            showNotPublished(version: version)
+                        }
+                        return
+                    }
                     latestVersion = version
                     latestURL = releaseURL
                     latestAssetURL = assetURL
@@ -148,6 +159,41 @@ final class UpdateChecker: ObservableObject {
                 }
             }
         }
+    }
+
+    private enum AssetAvailability {
+        case exists
+        case missing
+        case unknown
+    }
+
+    /// HEAD-checks the release zip. `.missing` only on an explicit 404;
+    /// network errors/timeouts return `.unknown` so we still offer the
+    /// update (the download path has its own fallback to the release page).
+    private func assetAvailability(_ url: URL?) async -> AssetAvailability {
+        guard let url else { return .unknown }
+        var request = URLRequest(url: url)
+        request.httpMethod = "HEAD"
+        request.timeoutInterval = 10
+        do {
+            let (_, response) = try await apiSession.data(for: request)
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            switch code {
+            case 200...299: return .exists
+            case 404: return .missing
+            default: return .unknown
+            }
+        } catch {
+            return .unknown
+        }
+    }
+
+    private func showNotPublished(version: String) {
+        let alert = NSAlert()
+        alert.messageText = "Update Coming Soon"
+        alert.informativeText = "Happybar \(version) has been announced, but its download is not published yet. Please try again later."
+        alert.addButton(withTitle: "OK")
+        alert.runModal()
     }
 
     private func showAlert(version: String, url: URL, assetURL: URL?) {
@@ -197,11 +243,19 @@ final class UpdateChecker: ObservableObject {
 
             let targetApp = Bundle.main.bundleURL
             let helperScript = tempDir.appendingPathComponent("install_update.sh")
+            // Safe swap: stage a copy next to the target first, move the old
+            // app to a backup (never delete it first), swap in, and only
+            // delete the backup after the new app is in place. Any failure
+            // before the swap leaves the original app untouched; a failure
+            // during the swap restores the backup.
             let script = """
             #!/bin/zsh
-            set -e
             APP_PID=\(ProcessInfo.processInfo.processIdentifier)
             LOG=/tmp/happybar_update.log
+            TARGET="\(targetApp.path)"
+            NEWAPP="\(newApp.path)"
+            STAGING="${TARGET}.staging-$$"
+            BACKUP="${TARGET}.backup-$$"
             echo "helper started, waiting for $APP_PID" > $LOG
             for i in {1..60}; do
               if ! kill -0 $APP_PID 2>/dev/null; then break; fi
@@ -212,10 +266,29 @@ final class UpdateChecker: ObservableObject {
               sleep 0.5
             fi
             echo "app exited" >> $LOG
-            rm -rf "\(targetApp.path)"
-            mv "\(newApp.path)" "\(targetApp.path)"
+            # 1. Stage the new app beside the target (same volume). Abort untouched on failure.
+            if ! /usr/bin/ditto "$NEWAPP" "$STAGING" 2>>$LOG; then
+              echo "staging failed, keeping original app" >> $LOG
+              exit 1
+            fi
+            # 2. Move the current app aside (atomic rename), then swap in the staged copy.
+            if [ -e "$TARGET" ]; then
+              if ! mv "$TARGET" "$BACKUP" 2>>$LOG; then
+                echo "backup move failed, keeping original app" >> $LOG
+                rm -rf "$STAGING"
+                exit 1
+              fi
+            fi
+            if ! mv "$STAGING" "$TARGET" 2>>$LOG; then
+              echo "swap failed, restoring backup" >> $LOG
+              if [ -e "$BACKUP" ]; then mv "$BACKUP" "$TARGET" 2>>$LOG; fi
+              rm -rf "$STAGING"
+              exit 1
+            fi
             echo "replaced" >> $LOG
-            open "\(targetApp.path)"
+            # 3. New app is in place — now it is safe to delete the backup.
+            rm -rf "$BACKUP"
+            open "$TARGET"
             """
             try script.write(to: helperScript, atomically: true, encoding: .utf8)
             try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helperScript.path)

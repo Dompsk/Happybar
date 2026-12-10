@@ -392,11 +392,35 @@ struct SettingsView: View {
                         Button("Uninstall Happybar") {
                             let alert = NSAlert()
                             alert.messageText = "Uninstall Happybar?"
-                            alert.informativeText = "This will remove Happybar from /Applications and delete its local data. This action cannot be undone."
+                            alert.informativeText = "This will remove Happybar (at \(Bundle.main.bundleURL.path)) and delete its local data, preferences and login item. This action cannot be undone."
                             alert.addButton(withTitle: "Uninstall")
                             alert.addButton(withTitle: "Cancel")
                             if alert.runModal() == .alertFirstButtonReturn {
-                                let script = "sleep 1; rm -rf /Applications/Happybar.app; rm -rf \"$HOME/Library/Application Support/Happybar\"; rm -rf \"$HOME/Library/Caches/com.dompsk.happybar\""
+                                // Remove the login item now; the detached script
+                                // below runs after this process exits so deleted
+                                // preferences are not rewritten on termination.
+                                SettingsManager.shared.unregisterLaunchAtLogin()
+
+                                let targetPath = Bundle.main.bundleURL.path
+                                let script = """
+                                sleep 1
+                                LOG=/tmp/happybar_uninstall.log
+                                TARGET="\(targetPath)"
+                                echo "uninstall started: $TARGET" > $LOG
+                                rm -rf "$TARGET" 2>>$LOG
+                                if [ -e "$TARGET" ]; then
+                                  echo "FAILED to remove $TARGET" >> $LOG
+                                  /usr/bin/osascript -e 'display dialog "Happybar could not be removed automatically (permission denied). Please remove it manually from Finder." buttons {"OK"} default button "OK"' >/dev/null 2>&1
+                                  exit 1
+                                fi
+                                /usr/bin/defaults delete com.dompsk.happybar >/dev/null 2>&1 || true
+                                rm -rf "$HOME/Library/Application Support/Happybar" \\
+                                       "$HOME/Library/Caches/com.dompsk.happybar" \\
+                                       "$HOME/Library/Saved Application State/com.dompsk.happybar.savedState" \\
+                                       "$HOME/Library/Preferences/com.dompsk.happybar.plist" \\
+                                       "$HOME/Library/Containers/com.dompsk.happybar"
+                                echo "done" >> $LOG
+                                """
                                 let task = Process()
                                 task.executableURL = URL(fileURLWithPath: "/bin/zsh")
                                 task.arguments = ["-c", script]

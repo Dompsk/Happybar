@@ -64,6 +64,9 @@ All notable changes to Happybar are documented here. Versions are grouped by rel
 - Accessibility labels added to header and shelf items
 
 ### Fixed
+- Uninstall now targets the actual bundle location (not hard-coded `/Applications`), unregisters Launch at Login, deletes preferences/saved-state/caches via `defaults delete`, and shows an alert instead of failing silently if removal is denied
+- Update checker verifies the release zip exists (HEAD request) before offering an update, so a `VERSION` bump pushed before the release asset is uploaded shows “Update Coming Soon” instead of a broken download
+- Auto-update install now swaps safely: it stages a copy beside the target, moves the old app to a backup, swaps in, and only then deletes the backup — a failed install restores the original app
 - Screenshots pane no longer reports “No matches” when the Files filter hides it; it now says “Hidden by filter” with a hint to switch to All/Images
 - Downloads empty message distinguishes “no items for this filter” from “search found nothing” (no more empty-quote message)
 - Screenshots watcher now follows the screenshot folder if the user changes its location while Happybar is running (re-attaches on refresh, within 30s at worst)
