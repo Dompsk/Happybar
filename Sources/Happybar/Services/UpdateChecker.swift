@@ -15,6 +15,7 @@ final class UpdateChecker: ObservableObject {
     private let lastCheckKey = "UpdateChecker.lastCheckDate"
     private let cachedVersionKey = "UpdateChecker.cachedVersion"
     private let cachedURLKey = "UpdateChecker.cachedURL"
+    private let cachedAssetKey = "UpdateChecker.cachedAssetURL"
 
     private var lastCheckDate: Date? {
         get { defaults.object(forKey: lastCheckKey) as? Date }
@@ -29,6 +30,9 @@ final class UpdateChecker: ObservableObject {
         if let s = defaults.string(forKey: cachedURLKey), let u = URL(string: s) {
             latestURL = u
         }
+        if let s = defaults.string(forKey: cachedAssetKey), let u = URL(string: s) {
+            latestAssetURL = u
+        }
     }
 
     var currentVersion: String {
@@ -38,53 +42,77 @@ final class UpdateChecker: ObservableObject {
     func checkForUpdates(userInitiated: Bool = false) {
         let now = Date()
         if !userInitiated, let last = lastCheckDate, now.timeIntervalSince(last) < 86400 {
-            // Use cached result; nothing to do.
             return
         }
         lastCheckDate = now
 
         Task {
             do {
-                let url = URL(string: "https://api.github.com/repos/dompsk/Happybar/releases/latest")!
-                let (data, response) = try await URLSession.shared.data(from: url)
-                let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
+                var version: String?
+                var releaseURL: URL?
+                var assetURL: URL?
 
-                if statusCode == 403 {
-                    if userInitiated {
-                        showRateLimited()
+                // Prefer a lightweight raw VERSION file to avoid GitHub API rate limits.
+                if let rawURL = URL(string: "https://raw.githubusercontent.com/Dompsk/Happybar/main/VERSION") {
+                    if let (rawData, rawResponse) = try? await URLSession.shared.data(from: rawURL),
+                       (rawResponse as? HTTPURLResponse)?.statusCode == 200,
+                       let rawString = String(data: rawData, encoding: .utf8) {
+                        let cleaned = rawString.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
+                        if !cleaned.isEmpty { version = cleaned }
                     }
-                    return
                 }
-                if statusCode == 404 {
-                    // No published release yet.
+
+                if version == nil {
+                    // Fallback to GitHub Releases API.
+                    let url = URL(string: "https://api.github.com/repos/Dompsk/Happybar/releases/latest")!
+                    let (data, response) = try await URLSession.shared.data(from: url)
+                    let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
+
+                    if statusCode == 403 {
+                        if userInitiated { showRateLimited() }
+                        return
+                    }
+                    if statusCode == 404 {
+                        if userInitiated { showUpToDate() }
+                        return
+                    }
+                    guard statusCode == 200 else {
+                        throw URLError(.badServerResponse)
+                    }
+                    guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+                    let tag = (json["tag_name"] as? String)?
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                        .trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
+                    version = tag
+
+                    let urlString = json["html_url"] as? String
+                    releaseURL = urlString.flatMap(URL.init(string:))
+
+                    let assets = json["assets"] as? [[String: Any]] ?? []
+                    assetURL = assets
+                        .compactMap { $0["browser_download_url"] as? String }
+                        .first { $0.hasSuffix(".zip") }
+                        .flatMap(URL.init(string:))
+                }
+
+                if let v = version {
+                    if releaseURL == nil {
+                        releaseURL = URL(string: "https://github.com/Dompsk/Happybar/releases/tag/v\(v)")
+                    }
+                    if assetURL == nil {
+                        assetURL = URL(string: "https://github.com/Dompsk/Happybar/releases/download/v\(v)/Happybar-\(v).zip")
+                    }
+                }
+
+                guard let version, !version.isEmpty else {
                     if userInitiated { showUpToDate() }
                     return
                 }
-                guard statusCode == 200 else {
-                    throw URLError(.badServerResponse)
-                }
 
-                guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
-                let tag = (json["tag_name"] as? String)?
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                    .trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
-
-                guard let version = tag, !version.isEmpty else {
-                    if userInitiated { showUpToDate() }
-                    return
-                }
-                let urlString = json["html_url"] as? String
-                let releaseURL = urlString.flatMap(URL.init(string:))
-
-                let assets = json["assets"] as? [[String: Any]] ?? []
-                let assetURL = assets
-                    .compactMap { $0["browser_download_url"] as? String }
-                    .first { $0.hasSuffix(".zip") }
-                    .flatMap(URL.init(string:))
-
-                // Cache the latest known release.
+                // Cache
                 defaults.set(version, forKey: cachedVersionKey)
                 if let releaseURL { defaults.set(releaseURL.absoluteString, forKey: cachedURLKey) }
+                if let assetURL { defaults.set(assetURL.absoluteString, forKey: cachedAssetKey) }
 
                 if Self.isNewer(version, than: currentVersion) {
                     latestVersion = version
@@ -133,7 +161,6 @@ final class UpdateChecker: ObservableObject {
             let zipPath = tempDir.appendingPathComponent("Happybar.zip")
             try FileManager.default.moveItem(at: localURL, to: zipPath)
 
-            // Extract
             let extractDir = tempDir.appendingPathComponent("extracted")
             try FileManager.default.createDirectory(at: extractDir, withIntermediateDirectories: true)
             let process = Process()
@@ -143,7 +170,6 @@ final class UpdateChecker: ObservableObject {
             process.waitUntilExit()
             guard process.terminationStatus == 0 else { throw URLError(.cannotDecodeContentData) }
 
-            // Find .app
             let enumerator = FileManager.default.enumerator(at: extractDir, includingPropertiesForKeys: nil)
             var newAppURL: URL?
             while let file = enumerator?.nextObject() as? URL {
@@ -183,9 +209,6 @@ final class UpdateChecker: ObservableObject {
             helper.executableURL = URL(fileURLWithPath: "/bin/zsh")
             helper.arguments = [helperScript.path]
             try helper.run()
-            helper.terminationHandler = { _ in
-                // no-op
-            }
 
             exit(0)
         } catch {

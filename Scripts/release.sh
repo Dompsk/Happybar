@@ -12,9 +12,10 @@ cd "$PROJECT_DIR"
 
 # Update install.sh version
 sed -i '' "s/^VERSION=\".*\"/VERSION=\"$VERSION\"/" Scripts/install.sh
+echo "$VERSION" > VERSION
 
 # Commit, tag, push
-git add Scripts/install.sh
+git add Scripts/install.sh VERSION
 git commit -m "chore: bump version to $VERSION"
 git tag -a "v$VERSION" -m "Happybar $VERSION"
 git push origin main
