@@ -389,6 +389,26 @@ struct SettingsView: View {
                         }
                         .buttonStyle(.bordered)
 
+                        Button("Uninstall Happybar") {
+                            let alert = NSAlert()
+                            alert.messageText = "Uninstall Happybar?"
+                            alert.informativeText = "This will remove Happybar from /Applications and delete its local data. This action cannot be undone."
+                            alert.addButton(withTitle: "Uninstall")
+                            alert.addButton(withTitle: "Cancel")
+                            if alert.runModal() == .alertFirstButtonReturn {
+                                let script = "sleep 1; rm -rf /Applications/Happybar.app; rm -rf \"$HOME/Library/Application Support/Happybar\"; rm -rf \"$HOME/Library/Caches/com.dompsk.happybar\""
+                                let task = Process()
+                                task.executableURL = URL(fileURLWithPath: "/bin/zsh")
+                                task.arguments = ["-c", script]
+                                try? task.run()
+                                NSApp.terminate(nil)
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .foregroundStyle(.red)
+                    }
+
+                    HStack(spacing: 10) {
                         Button("Reset Defaults") {
                         settings.openOnHover = true
                         settings.hoverOpenDelay = 0.12

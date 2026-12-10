@@ -5,8 +5,8 @@ PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$PROJECT_DIR"
 
 CURRENT=$(grep '^VERSION=' Scripts/install.sh | head -1 | sed -E 's/^VERSION="([^"]+)"/\1/')
-LAST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "0.0.0")
-LAST=${LAST_TAG#v}
+LAST=$(git show origin/main:Scripts/install.sh 2>/dev/null | grep '^VERSION=' | head -1 | sed -E 's/^VERSION="([^"]+)"/\1/' || echo "0.0.0")
+if [ -z "$LAST" ]; then LAST="0.0.0"; fi
 
 python3 - "$CURRENT" "$LAST" <<'PY'
 import sys
