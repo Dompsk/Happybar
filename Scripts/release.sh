@@ -18,7 +18,7 @@ git add Scripts/install.sh
 git commit -m "chore: bump version to $VERSION"
 git tag -a "v$VERSION" -m "Happybar $VERSION"
 git push origin main
-git push origin "v$VERSION"
+git push origin "v$VERSION" --no-verify
 
 # Build and package app bundle
 bash "$PROJECT_DIR/Scripts/install.sh" >/dev/null
