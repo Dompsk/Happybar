@@ -4,7 +4,7 @@ namespace Happybar.Windows;
 
 public partial class App : Application
 {
-    private StripWindow? _strip;
+    private SparkleHandleWindow? _handle;
     private PanelWindow? _panel;
 
     public App()
@@ -14,17 +14,19 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        _strip = new StripWindow();
-        _panel = new PanelWindow(_strip);
+        _handle = new SparkleHandleWindow();
+        _panel = new PanelWindow(_handle);
 
-        _strip.TabHovered += _panel.Preview;
-        _strip.TabClicked += _panel.Open;
-        _strip.FilesDropped += async (_, args) =>
+        // Hovering the sparkle previews the horizontal toolbar;
+        // clicking it toggles the pinned section above the toolbar.
+        _handle.HandleHovered += () => _panel.PreviewToolbar();
+        _handle.HandleClicked += () => _panel.ToggleFromHandle();
+        _handle.FilesDropped += async (_, args) =>
         {
             await _panel.ReceiveFilesAsync(args);
             _panel.Open(HappybarTab.Shelf);
         };
 
-        _strip.ShowRail();
+        _handle.ShowHandle();
     }
 }

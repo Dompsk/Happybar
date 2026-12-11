@@ -7,14 +7,26 @@ WinUI 3 app reusing the same design and feature set.
 See [Windows status and verification](STATUS.md) for the current implementation,
 resolved issues, and remaining test coverage.
 
-## Edge Rail
+## Sparkle Toolbar (current design)
 
-The rail sits flush with the upper-right edge of the primary display. Hover over
-YouTube, Files, Shelf, or Clipboard to slide its drawer to the left without
-taking focus from the current app. Move the pointer off the rail and drawer to
-collapse it. The drawer follows the Windows animation setting.
+A small black-and-white sparkle handle (a long hairline running into a
+four-point star, a small star below-right, and a short dash beyond it —
+matching the supplied reference artwork) rests **entirely above the
+taskbar** at its bottom-right corner, flush with the taskbar's top edge,
+so it never enters or covers the taskbar itself (icons, tray, clock and
+battery all stay untouched). Hovering the sparkle spins it 45° and pops a
+**horizontal toolbar row** up above it (Now Playing · Files · Shelf ·
+Clipboard · Updates); clicking an item rises that section above the
+toolbar, clicking it again collapses back to the toolbar, and `Esc`
+closes everything. Moving the pointer away collapses an unpinned
+preview, following the Windows animation setting.
 
-The [browser prototype](prototype/index.html) shows the earlier taskbar design.
+Earlier explorations (taskbar strip, pixel star, edge rail) live in
+`prototype/` (`index.html`, `pixel-star.html`, `edge-rail.html`,
+`sparkle.html`, `sparkle-toolbar.html`). The Edge Rail iteration was
+build-verified on Windows 11 x64 (see STATUS.md); this Sparkle Toolbar
+redesign reuses its windowing/motion plumbing and needs its own compile
+pass.
 
 ## Build and run
 
@@ -36,23 +48,29 @@ Open `Happybar.Windows.exe` in the resulting `publish` folder. Keep it with the 
 
 ## Use the panel
 
-Click a rail icon or press `Alt+Space` to open and pin the drawer. Click **Pin panel**
-to keep a hover preview open. Use `Esc` while the panel has keyboard focus or click
-**×** to close it. Right-click the rail to quit Happybar.
+Hover the sparkle to preview the toolbar, click a toolbar item (or press
+`Alt+Space`) to pin its section open above the toolbar, and click the item
+again to collapse back to the toolbar. The **Pin** button in the toolbar
+pins/unpins the current section. Use `Esc` while the panel has keyboard
+focus or click **×** to close it. Right-click the sparkle to quit Happybar.
 
 | Shortcut | Tab | Available actions |
 |---|---|---|
 | `Alt+1` | YouTube | Open YouTube in your browser. View the current Windows media session and control playback. Timeline, seeking, and track controls depend on the source app. |
 | `Alt+2` | Files | Search recent downloads, screenshots, and recordings. Filter by type, open files, drag them into another app, or save them to Shelf. |
-| `Alt+3` | Shelf | Drop files onto Shelf or the edge rail, or use **Add files**. Open, remove, or drag saved files out. The list remembers file paths across sessions. |
+| `Alt+3` | Shelf | Drop files onto Shelf or the sparkle handle, or use **Add files**. Open, remove, or drag saved files out. The list remembers file paths across sessions. |
 | `Alt+4` | Clipboard | Copy again, remove individual entries, pause capture, or clear up to 20 recent text entries. History stays in memory for the current session. |
 
 ## Layout
 
-- `App.xaml(.cs)` connects the rail to the drawer.
-- `StripWindow.xaml(.cs)` handles hover, selection, and file drops on the rail.
-- `PanelWindow.xaml(.cs)` hosts the four tabs and handles sliding, pinning, and shortcuts.
-- `EdgeWindowing.cs` anchors both windows to the right edge and keeps the drawer on the primary display.
+- `App.xaml(.cs)` connects the sparkle handle to the panel.
+- `SparkleHandleWindow.xaml(.cs)` — the black-and-white sparkle handle resting
+  above the taskbar; handles hover preview, click-to-pin and file drops.
+- `PanelWindow.xaml(.cs)` — section content on top, horizontal toolbar row at
+  the bottom (above the handle); handles rising/sliding, pinning and shortcuts.
+  Collapses to toolbar-only height when no section is pinned.
+- `EdgeWindowing.cs` — borderless topmost presenter setup plus bottom-right
+  bounds anchored to the work area (flush above the taskbar).
 - `Services/MediaService.cs` — Now Playing via SMTC (play/pause/next/prev).
 - `Services/KnownFolders.cs` — Downloads/Pictures/Videos/Desktop via
   `SHGetKnownFolderPath` (registry + `%USERPROFILE%` fallbacks).
@@ -83,3 +101,11 @@ to keep a hover preview open. Use `Esc` while the panel has keyboard focus or cl
 | AirDrop | Pending |
 | Launch at login | Pending |
 | Auto-update | GitHub version check only |
+
+## Status
+
+The Edge Rail iteration built and published on Windows 11 x64 (see
+STATUS.md). The Sparkle Toolbar redesign reuses that verified windowing,
+motion and service plumbing — it still needs its own compile pass and
+on-device verification (hover preview, pinning, toolbar/section
+transitions, multi-monitor/DPI) the next time it is built on Windows.

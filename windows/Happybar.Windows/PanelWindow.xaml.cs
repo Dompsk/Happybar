@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Happybar.Windows.Services;
 using Microsoft.UI.Dispatching;
+using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -32,7 +33,7 @@ public sealed partial class PanelWindow : Window
     private readonly ClipboardMonitor _clipboard = new();
     private readonly ShelfService _shelf = new();
     private readonly HotkeyService _hotkeys = new();
-    private readonly StripWindow _rail;
+    private readonly SparkleHandleWindow _handle;
     private readonly DispatcherQueueTimer _mediaTimer;
     private readonly DispatcherQueueTimer _seekTimer;
     private readonly DispatcherQueueTimer _pointerTimer;
@@ -41,27 +42,28 @@ public sealed partial class PanelWindow : Window
     private IRandomAccessStreamReference? _artwork;
     private bool _updatingProgress;
     private bool _expanded;
+    private bool _sectionOpen;
     private bool _pinned;
     private bool _filePickerOpen;
     private bool _animating;
-    private bool _clipToDisplay;
     private HappybarTab _activeTab = HappybarTab.YouTube;
     private RectInt32 _panelBounds;
-    private int _lastX = int.MinValue;
+    private int _lastY = int.MinValue;
     private double _reveal;
     private double _motionStart;
     private long _motionStartedAt;
     private long _pointerLeftAt;
     private long _previewBlockedUntil;
 
-    private const int PanelWidthDip = 452;
-    private const int PanelHeightDip = 288;
+    private const int PanelWidthDip = 720;
+    private const int SectionHeightDip = 340;
+    private const int ToolbarHeightDip = 64;
     private const int HotkeyToggle = 100;
     private const int FirstTabHotkey = 101;
 
-    internal PanelWindow(StripWindow rail)
+    internal PanelWindow(SparkleHandleWindow handle)
     {
-        _rail = rail;
+        _handle = handle;
         InitializeComponent();
         _hwnd = WindowNative.GetWindowHandle(this);
         EdgeWindowing.Configure(AppWindow, _hwnd);
@@ -129,12 +131,19 @@ public sealed partial class PanelWindow : Window
         if (Enum.IsDefined(tab)) Open(tab);
     }
 
+    private void UpdateToolbarSelection()
+    {
+        YouTubeTabButton.IsChecked = _sectionOpen && _activeTab == HappybarTab.YouTube;
+        FilesTabButton.IsChecked = _sectionOpen && _activeTab == HappybarTab.Files;
+        ShelfTabButton.IsChecked = _sectionOpen && _activeTab == HappybarTab.Shelf;
+        ClipboardTabButton.IsChecked = _sectionOpen && _activeTab == HappybarTab.Clipboard;
+    }
+
     private void SelectTab(HappybarTab tab)
     {
-        _rail.SetSelection(tab);
-        if (_activeTab == tab) return;
+        if (_activeTab == tab) { UpdateToolbarSelection(); return; }
         _activeTab = tab;
-        PaneTitle.Text = tab.ToString();
+        UpdateToolbarSelection();
         YouTubePane.Visibility = ToVisibility(tab == HappybarTab.YouTube);
         FilesPane.Visibility = ToVisibility(tab == HappybarTab.Files);
         ShelfPane.Visibility = ToVisibility(tab == HappybarTab.Shelf);
@@ -214,32 +223,30 @@ public sealed partial class PanelWindow : Window
 
     private void FileSearch_TextChanged(object sender, TextChangedEventArgs e) => PopulateFiles();
 
-    private void FileFilter_SelectionChanged(object sender, SelectionChangedEventArgs e) => PopulateFiles();
-
     private void PopulateFiles()
     {
-        if (FilesList == null) return;
+        if (DownloadsList == null) return;
         string query = FileSearch.Text.Trim();
-        int filter = FileFilter.SelectedIndex;
-        FilesList.Children.Clear();
-        AddFileSection("Downloads", _downloads.RecentFiles.Concat(_downloads.RecentImages));
-        AddFileSection("Screenshots", _captures.RecentScreenshots);
-        AddFileSection("Recordings", _captures.RecentRecordings);
-        if (FilesList.Children.Count == 0)
-            FilesList.Children.Add(MakeMessage(query.Length == 0 ? "No recent files in this view" : "No matching files"));
+        DownloadsList.Children.Clear();
+        ScreenshotsList.Children.Clear();
+        RecordingsList.Children.Clear();
+        AddFileSection(DownloadsList, _downloads.RecentFiles.Concat(_downloads.RecentImages));
+        AddFileSection(ScreenshotsList, _captures.RecentScreenshots);
+        AddFileSection(RecordingsList, _captures.RecentRecordings);
+        if (DownloadsList.Children.Count == 0)
+            DownloadsList.Children.Add(MakeMessage(query.Length == 0 ? "No recent downloads" : "No matching downloads"));
+        if (ScreenshotsList.Children.Count == 0)
+            ScreenshotsList.Children.Add(MakeMessage(query.Length == 0 ? "No screenshots yet" : "No matching screenshots"));
+        if (RecordingsList.Children.Count == 0)
+            RecordingsList.Children.Add(MakeMessage(query.Length == 0 ? "No recordings yet" : "No matching recordings"));
 
-        void AddFileSection(string title, IEnumerable<FileItem> items)
+        void AddFileSection(StackPanel list, IEnumerable<FileItem> items)
         {
             var matches = items.Where(item =>
-                item.Name.Contains(query, StringComparison.OrdinalIgnoreCase) &&
-                (filter != 1 || item.IsImage) &&
-                (filter != 2 || !item.IsImage)).OrderByDescending(item => item.Modified);
-            bool hasMatches = false;
+                item.Name.Contains(query, StringComparison.OrdinalIgnoreCase)).OrderByDescending(item => item.Modified);
             foreach (var item in matches)
             {
-                if (!hasMatches) FilesList.Children.Add(MakeMessage(title));
-                hasMatches = true;
-                FilesList.Children.Add(MakeRow(item.Name, $"{FormatSize(item.Size)} · {item.Modified:g}", item.FullPath,
+                list.Children.Add(MakeRow(item.Name, $"{FormatSize(item.Size)} · {item.Modified:g}", item.FullPath,
                     MakeButton("Open", item.Name, () => OpenPath(item.FullPath)),
                     MakeButton("Save to Shelf", item.Name, () => _shelf.Add(new[] { item.FullPath }))));
             }
@@ -378,7 +385,7 @@ public sealed partial class PanelWindow : Window
                 new TextBlock
                 {
                     Text = details, FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis,
-                    Foreground = new SolidColorBrush(global::Windows.UI.Color.FromArgb(255, 171, 196, 197))
+                    Foreground = new SolidColorBrush(global::Windows.UI.Color.FromArgb(255, 107, 114, 128))
                 }
             }
         };
@@ -407,8 +414,10 @@ public sealed partial class PanelWindow : Window
         Grid.SetColumn(actions, 1);
         return new Border
         {
-            Background = new SolidColorBrush(global::Windows.UI.Color.FromArgb(255, 32, 58, 62)),
-            CornerRadius = new CornerRadius(10),
+            Background = new SolidColorBrush(global::Windows.UI.Color.FromArgb(255, 255, 255, 255)),
+            BorderBrush = new SolidColorBrush(global::Windows.UI.Color.FromArgb(255, 231, 229, 242)),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12),
             Padding = new Thickness(10, 4, 8, 4),
             Child = row
         };
@@ -425,7 +434,7 @@ public sealed partial class PanelWindow : Window
     private static TextBlock MakeMessage(string text) => new()
     {
         Text = text, Margin = new Thickness(0, 4, 0, 0),
-        Foreground = new SolidColorBrush(Microsoft.UI.Colors.LightSteelBlue)
+        Foreground = new SolidColorBrush(global::Windows.UI.Color.FromArgb(255, 107, 114, 128))
     };
 
     private static void OpenPath(string path)
@@ -458,33 +467,92 @@ public sealed partial class PanelWindow : Window
     internal void Preview(HappybarTab tab)
     {
         if (_pinned || Environment.TickCount64 < _previewBlockedUntil) return;
+        _sectionOpen = true;
         SelectTab(tab);
         ShowPanel(activate: false);
     }
 
+    /// Hovering the sparkle handle shows only the horizontal toolbar row
+    /// (no section yet). Clicking a toolbar item pins its section open.
+    internal void PreviewToolbar()
+    {
+        if (_pinned || Environment.TickCount64 < _previewBlockedUntil) return;
+        _sectionOpen = false;
+        UpdateToolbarSelection();
+        ShowPanel(activate: false);
+    }
+
+    internal void ToggleFromHandle()
+    {
+        if (_expanded && _pinned) HidePanel(blockPreview: true);
+        else Open(_activeTab);
+    }
+
+    private void ToolbarTab_PointerEntered(object sender, PointerRoutedEventArgs e)
+    {
+        if (_pinned || e.Pointer.PointerDeviceType != PointerDeviceType.Mouse ||
+            sender is not ToggleButton button ||
+            !Enum.TryParse(button.Tag as string, out HappybarTab tab)) return;
+        Preview(tab);
+    }
+
+    private void ToolbarTab_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ToggleButton button ||
+            !Enum.TryParse(button.Tag as string, out HappybarTab tab)) return;
+        if (_pinned && _activeTab == tab)
+        {
+            // Clicking the pinned item again collapses back to toolbar-only.
+            _sectionOpen = false;
+            SetPinned(false);
+            UpdateToolbarSelection();
+            ShowPanel(activate: false);
+        }
+        else
+        {
+            Open(tab);
+        }
+    }
+
     private void ShowPanel(bool activate)
     {
+        // The panel sits flush above the sparkle handle (which itself sits
+        // flush above the taskbar) — nothing ever enters the taskbar.
+        int heightDip = _sectionOpen ? SectionHeightDip + ToolbarHeightDip : ToolbarHeightDip;
+        var bounds = EdgeWindowing.GetBottomBounds(
+            _handle.Handle, PanelWidthDip, heightDip, EdgeWindowing.RightMargin, EdgeWindowing.HandleHeight);
+        bool sizeChanged = bounds.Width != _panelBounds.Width || bounds.Height != _panelBounds.Height;
+        _panelBounds = bounds;
+
         if (!AppWindow.IsVisible)
         {
-            _rail.Position();
-            _panelBounds = EdgeWindowing.GetBounds(_rail.Handle, PanelWidthDip, PanelHeightDip, EdgeWindowing.RailWidth);
-            bool clipToDisplay = EdgeWindowing.HasDisplayOnRight(_rail.RailBounds.X + _rail.RailBounds.Width);
-            if (_clipToDisplay && !clipToDisplay) EdgeWindowing.ClearClip(_hwnd);
-            _clipToDisplay = clipToDisplay;
-            AppWindow.MoveAndResize(_panelBounds);
-            _lastX = int.MinValue;
+            _handle.Position();
+            AppWindow.MoveAndResize(bounds);
+            _lastY = int.MinValue;
             SetReveal(_systemSettings.AnimationsEnabled ? 0 : 1);
             AppWindow.Show(activate);
-            _lastX = int.MinValue;
+            _handle.SetActive(true);
+            _lastY = int.MinValue;
             SetReveal(_reveal);
         }
-        else if (activate)
+        else
         {
-            AppWindow.Show(true);
-            _lastX = int.MinValue;
-            SetReveal(_reveal);
+            if (sizeChanged) AppWindow.MoveAndResize(bounds);
+            if (activate) AppWindow.Show(true);
+            _handle.SetActive(true);
+            if (sizeChanged && _expanded)
+            {
+                // Subtle rise/settle when growing between toolbar-only and section modes.
+                _reveal = 0.82;
+                _lastY = int.MinValue;
+                SetReveal(_reveal);
+            }
         }
-        if (_expanded) return;
+        if (_expanded)
+        {
+            if (sizeChanged) StartMotion();
+            return;
+        }
         _expanded = true;
         _pointerLeftAt = 0;
         _pointerTimer.Start();
@@ -498,10 +566,12 @@ public sealed partial class PanelWindow : Window
         if (!_expanded) return;
         _expanded = false;
         if (blockPreview) _previewBlockedUntil = Environment.TickCount64 + 500;
+        _sectionOpen = false;
         SetPinned(false);
         _pointerTimer.Stop();
         _mediaTimer.Stop();
-        _rail.SetSelection(null);
+        _handle.SetActive(false);
+        UpdateToolbarSelection();
         StartMotion();
     }
 
@@ -555,20 +625,20 @@ public sealed partial class PanelWindow : Window
     private void SetReveal(double reveal)
     {
         _reveal = reveal;
-        int edge = _rail.RailBounds.X + _rail.RailBounds.Width;
-        int x = edge - (int)Math.Round((edge - _panelBounds.X) * reveal);
-        if (x == _lastX) return;
-        _lastX = x;
-        // Keep the drawer at its final size and move it in sync with XAML rendering.
-        if (_clipToDisplay)
-            EdgeWindowing.ClipDrawerToScreen(_hwnd, Math.Min(edge - x, _panelBounds.Width), _panelBounds.Height);
-        EdgeWindowing.MoveDrawer(_hwnd, _rail.Handle, x, _panelBounds.Y);
+        // Slide up from behind the sparkle handle: reveal 0 parks the panel
+        // just below its final spot (behind the handle in z-order), reveal 1
+        // is the final position flush above the handle.
+        int bottom = _panelBounds.Y + _panelBounds.Height;
+        int y = bottom - (int)Math.Round(_panelBounds.Height * reveal);
+        if (y == _lastY) return;
+        _lastY = y;
+        EdgeWindowing.MoveDrawer(_hwnd, _handle.Handle, _panelBounds.X, y);
     }
 
     private void CheckPointer()
     {
-        if (_pinned || _filePickerOpen || FileFilter.IsDropDownOpen ||
-            EdgeWindowing.ContainsPointer(_rail.RailBounds) || EdgeWindowing.ContainsPointer(_panelBounds))
+        if (_pinned || _filePickerOpen ||
+            EdgeWindowing.ContainsPointer(_handle.HandleBounds) || EdgeWindowing.ContainsPointer(_panelBounds))
         {
             _pointerLeftAt = 0;
             return;
@@ -596,12 +666,20 @@ public sealed partial class PanelWindow : Window
 
     internal void Open(HappybarTab tab)
     {
+        _sectionOpen = true;
         SelectTab(tab);
         SetPinned(true);
         ShowPanel(activate: true);
     }
 
-    private void PinButton_Click(object sender, RoutedEventArgs e) => SetPinned(PinButton.IsChecked == true);
+    private void PinButton_Click(object sender, RoutedEventArgs e)
+    {
+        bool pinned = PinButton.IsChecked == true;
+        _sectionOpen = pinned;
+        UpdateToolbarSelection();
+        ShowPanel(activate: false);
+        SetPinned(pinned);
+    }
 
     private void CloseButton_Click(object sender, RoutedEventArgs e) => HidePanel(blockPreview: true);
 

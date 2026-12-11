@@ -9,8 +9,9 @@ internal enum HappybarTab { YouTube, Files, Shelf, Clipboard }
 
 internal static class EdgeWindowing
 {
-    internal const int RailWidth = 48;
-    internal const int RailHeight = 194;
+    internal const int HandleWidth = 214;
+    internal const int HandleHeight = 44;
+    internal const int RightMargin = 24;
     private const int TopMargin = 12;
     private const uint NoSize = 0x0001;
     private const uint NoActivate = 0x0010;
@@ -44,6 +45,25 @@ internal static class EdgeWindowing
         int width = Math.Min(screen.Width - rightOffset, (int)Math.Round(widthDip * scale));
         int height = Math.Min(work.Height - margin, (int)Math.Round(heightDip * scale));
         return new RectInt32(screen.X + screen.Width - rightOffset - width, screen.Y + work.Y + margin, width, height);
+    }
+
+    /// Bounds anchored to the bottom-right of the work area (i.e. sitting
+    /// flush on top of the taskbar, never inside it). `bottomOffsetDip`
+    /// stacks windows upward (handle -> toolbar panel -> section panel is
+    /// one window whose height grows, so offsets are 0 or HandleHeight).
+    internal static RectInt32 GetBottomBounds(IntPtr hwnd, int widthDip, int heightDip, int rightMarginDip, int bottomOffsetDip = 0)
+    {
+        uint dpi = GetDpiForWindow(hwnd);
+        double scale = dpi == 0 ? 1 : dpi / 96.0;
+        var work = DisplayArea.Primary.WorkArea;
+        int margin = (int)Math.Round(rightMarginDip * scale);
+        int bottomOffset = (int)Math.Round(bottomOffsetDip * scale);
+        int width = Math.Min(work.Width - margin, (int)Math.Round(widthDip * scale));
+        int height = Math.Min(work.Height - bottomOffset, (int)Math.Round(heightDip * scale));
+        return new RectInt32(
+            work.X + work.Width - margin - width,
+            work.Y + work.Height - bottomOffset - height,
+            width, height);
     }
 
     internal static bool HasDisplayOnRight(int edge)

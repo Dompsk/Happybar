@@ -64,7 +64,7 @@ python3 -m http.server 8123 --directory windows/prototype
 # then visit http://localhost:8123/
 ```
 
-Click the small tab peeking out of the bottom-right of the taskbar to expand the panel; tabs (YouTube / Files / Shelf / Clipboard), media controls and `Esc` to close all work. Direct links: `?open`, `?open&pane=files`, `?open&pane=shelf`, `?open&pane=clipboard`. A recorded demo is at `windows/prototype/demo.mp4`.
+Prototypes: `windows/prototype/index.html` (taskbar), `windows/prototype/sparkle.html` (sparkle handle), and `windows/prototype/sparkle-toolbar.html` (current design — hover the sparkle above the taskbar to pop a horizontal toolbar up, click an item to rise its section above the toolbar, `Esc` closes). Recorded demos are next to them as `demo*.mp4`.
 
 ### Build & run the real app (Windows machine required)
 
@@ -82,7 +82,7 @@ dotnet build -c Release -p:Platform=x64
 & ".\bin\x64\Release\net8.0-windows10.0.19041.0\Happybar.Windows.exe"
 ```
 
-Hover over an icon on the Edge Rail at the upper-right edge of the primary display to slide its tab out to the left. Move the pointer away to collapse the drawer, or click an icon to keep it open. Use `Alt+Space` to toggle it and `Alt+1–4` to open YouTube, Files, Shelf, or Clipboard. See [the Windows guide](windows/README.md) for usage and portable builds.
+The current design is the **Sparkle Toolbar**: a small black-and-white sparkle resting entirely above the taskbar at its bottom-right corner (it never enters the taskbar itself). Hover it to pop a horizontal toolbar up (Now Playing · Files · Shelf · Clipboard · Updates), click an item to rise its section above the toolbar, and click it again or press `Esc` to collapse. `Alt+Space` toggles and `Alt+1–4` jump straight to a section. See [the Windows guide](windows/README.md) and [status](windows/STATUS.md) for usage, portable builds and test coverage.
 
 ---
 
