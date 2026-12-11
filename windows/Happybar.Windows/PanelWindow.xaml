@@ -1,81 +1,145 @@
 <Window x:Class="Happybar.Windows.PanelWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <Grid Background="#F2090A0E" Padding="24,20,24,18">
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Happybar">
+    <Border RequestedTheme="Dark" Background="#FF13282C" BorderBrush="#FF36545B" BorderThickness="1,1,0,1" CornerRadius="17,0,0,17">
+    <Grid x:Name="Root" Padding="16,12,13,14">
+        <Grid.Resources>
+            <SolidColorBrush x:Key="SecondaryTextBrush" Color="#FFABC4C5" />
+            <SolidColorBrush x:Key="CardBrush" Color="#FF1A3438" />
+            <SolidColorBrush x:Key="CardBorderBrush" Color="#FF36545B" />
+            <SolidColorBrush x:Key="AccentButtonBackground" Color="#FF9DE4CF" />
+            <SolidColorBrush x:Key="AccentButtonForeground" Color="#FF102B2A" />
+        </Grid.Resources>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8">
-            <Button Content="YouTube" Tag="youtube" Click="TabButton_Click" />
-            <Button Content="Files" Tag="files" Click="TabButton_Click" />
-            <Button Content="Shelf" Tag="shelf" Click="TabButton_Click" />
-            <Button Content="Clipboard" Tag="clipboard" Click="TabButton_Click" />
-            <Button x:Name="UpdateButton" Content="⟳ Updates" Click="UpdateButton_Click" />
-            <Border Margin="16,0,0,0" Padding="10,6" CornerRadius="999" Background="#1AFFFFFF"
-                    HorizontalAlignment="Right" VerticalAlignment="Center">
-                <TextBlock Text="▰ 84%" FontSize="12" Foreground="White" />
+        <Grid ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="PaneTitle" Text="YouTube" FontWeight="SemiBold" FontSize="18" VerticalAlignment="Center" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                <Button x:Name="UpdateButton" Content="Updates" Click="UpdateButton_Click" />
+                <ToggleButton x:Name="PinButton" AutomationProperties.Name="Pin panel" ToolTipService.ToolTip="Pin panel"
+                              Padding="8" Click="PinButton_Click">
+                    <FontIcon Glyph="&#xE718;" FontSize="14" />
+                </ToggleButton>
+                <Button AutomationProperties.Name="Close panel" ToolTipService.ToolTip="Close panel (Esc)"
+                        Padding="8" Click="CloseButton_Click">
+                    <FontIcon Glyph="&#xE711;" FontSize="14" />
+                </Button>
+            </StackPanel>
+        </Grid>
+
+        <Border x:Name="YouTubePane" Grid.Row="1" Margin="0,12,0,0" Padding="12" CornerRadius="12"
+                Background="{StaticResource CardBrush}" BorderBrush="{StaticResource CardBorderBrush}" BorderThickness="1">
+        <Grid ColumnSpacing="12" VerticalAlignment="Center">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="88" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Border Width="88" Height="88" CornerRadius="9" Background="#FF274249" VerticalAlignment="Center">
+                <Grid>
+                    <FontIcon Glyph="&#xE8D6;" FontSize="28" Foreground="{StaticResource SecondaryTextBrush}" />
+                    <Image x:Name="TrackArtwork" Stretch="UniformToFill" />
+                </Grid>
             </Border>
-        </StackPanel>
+            <StackPanel Grid.Column="1" Spacing="5">
+                <TextBlock x:Name="TrackTitle" Text="Nothing playing" FontSize="17" FontWeight="SemiBold"
+                           TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="TrackArtist" Text="Open YouTube or play media in another app." Foreground="{StaticResource SecondaryTextBrush}"
+                           TextTrimming="CharacterEllipsis" />
+                <StackPanel x:Name="Timeline" Visibility="Collapsed">
+                    <Slider x:Name="Progress" Minimum="0" Maximum="1" StepFrequency="1" IsThumbToolTipEnabled="False"
+                            AutomationProperties.Name="Playback position" ValueChanged="Progress_ValueChanged" />
+                    <TextBlock x:Name="TrackTime" Foreground="{StaticResource SecondaryTextBrush}" FontSize="11" HorizontalAlignment="Right" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="7" Margin="0,3,0,0">
+                    <Button x:Name="PrevButton" AutomationProperties.Name="Previous track" IsEnabled="False">
+                        <SymbolIcon Symbol="Previous" />
+                    </Button>
+                    <Button x:Name="PlayButton" AutomationProperties.Name="Play" IsEnabled="False" Style="{StaticResource AccentButtonStyle}">
+                        <SymbolIcon x:Name="PlayIcon" Symbol="Play" />
+                    </Button>
+                    <Button x:Name="NextButton" AutomationProperties.Name="Next track" IsEnabled="False">
+                        <SymbolIcon Symbol="Next" />
+                    </Button>
+                    <HyperlinkButton Content="Open YouTube" NavigateUri="https://www.youtube.com/" />
+                </StackPanel>
+                <TextBlock x:Name="MediaStatus" Foreground="#FFFBBF24" TextWrapping="Wrap" MaxLines="2" />
+            </StackPanel>
+        </Grid>
+        </Border>
 
-        <!-- YouTube / media tab (SMTC). Progress is a placeholder until SMTC timeline wiring. -->
-        <StackPanel x:Name="YouTubePane" Grid.Row="1" Orientation="Horizontal" Spacing="18" Margin="0,20,0,0">
-            <Border Width="84" Height="84" CornerRadius="14">
-                <Border.Background>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                        <GradientStop Color="#F59E0B" Offset="0" />
-                        <GradientStop Color="#EC4899" Offset="0.55" />
-                        <GradientStop Color="#8B5CF6" Offset="1" />
-                    </LinearGradientBrush>
-                </Border.Background>
+        <Grid Grid.Row="1" x:Name="FilesPane" Visibility="Collapsed" Margin="0,12,0,0" RowSpacing="8">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="FileSearch" PlaceholderText="Search recent files" TextChanged="FileSearch_TextChanged"
+                         AutomationProperties.Name="Search recent files" />
+                <ComboBox Grid.Column="1" x:Name="FileFilter" SelectedIndex="0" SelectionChanged="FileFilter_SelectionChanged"
+                          AutomationProperties.Name="File type">
+                    <x:String>All</x:String>
+                    <x:String>Images</x:String>
+                    <x:String>Files</x:String>
+                </ComboBox>
+            </Grid>
+            <ScrollViewer Grid.Row="1">
+                <StackPanel x:Name="FilesList" Spacing="6" />
+            </ScrollViewer>
+        </Grid>
+
+        <Grid Grid.Row="1" x:Name="ShelfPane" Visibility="Collapsed" Margin="0,12,0,0" RowSpacing="8"
+              Background="Transparent" AllowDrop="True" DragOver="Shelf_DragOver" Drop="Shelf_Drop">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <Border Background="{StaticResource CardBrush}" BorderBrush="{StaticResource CardBorderBrush}" BorderThickness="1"
+                    CornerRadius="11" Padding="9,6">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Button Click="AddFiles_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <SymbolIcon Symbol="Add" />
+                            <TextBlock Text="Add files" />
+                        </StackPanel>
+                    </Button>
+                    <TextBlock Text="Drop files here to keep them close." Foreground="{StaticResource SecondaryTextBrush}" VerticalAlignment="Center" />
+                </StackPanel>
             </Border>
-            <StackPanel Width="560">
-                <TextBlock x:Name="TrackTitle" Text="Nothing playing" FontSize="17" FontWeight="SemiBold" Foreground="White" />
-                <TextBlock x:Name="TrackArtist" Text="Play music in any browser or app" FontSize="13" Foreground="#9FB0C9" Margin="0,2,0,0" />
-                <ProgressBar x:Name="Progress" Minimum="0" Maximum="100" Value="42" Margin="0,14,0,0" />
-                <StackPanel Orientation="Horizontal" Spacing="20" Margin="0,12,0,0">
-                    <Button x:Name="PrevButton" Content="⏮" Background="Transparent" BorderThickness="0" Foreground="White" />
-                    <Button x:Name="PlayButton" Content="⏵" Background="#24FFFFFF" BorderThickness="0" Foreground="White" Width="44" Height="44" CornerRadius="22" />
-                    <Button x:Name="NextButton" Content="⏭" Background="Transparent" BorderThickness="0" Foreground="White" />
-                </StackPanel>
-            </StackPanel>
-        </StackPanel>
+            <TextBlock Grid.Row="1" x:Name="ShelfErrorText" Foreground="#FFFBBF24" TextWrapping="Wrap" Visibility="Collapsed" />
+            <ScrollViewer Grid.Row="2">
+                <StackPanel x:Name="ShelfList" Spacing="6" />
+            </ScrollViewer>
+        </Grid>
 
-        <!-- Files tab: recent downloads + auto-detected captures -->
-        <ScrollViewer Grid.Row="1" x:Name="FilesPane" Visibility="Collapsed" Margin="0,16,0,0">
-            <StackPanel>
-                <TextBlock Text="RECENT DOWNLOADS" FontSize="12" Foreground="#CBD5E1" Margin="0,4,0,4" />
-                <StackPanel x:Name="DownloadsList" />
-                <TextBlock x:Name="CaptureFolderText" FontSize="11" Foreground="#93A5C2" TextWrapping="Wrap" Margin="0,14,0,0" />
-                <TextBlock Text="SCREENSHOTS (latest 15)" FontSize="12" Foreground="#CBD5E1" Margin="0,12,0,4" />
-                <StackPanel x:Name="ScreenshotsList" />
-                <TextBlock Text="SCREEN RECORDINGS (latest 2)" FontSize="12" Foreground="#CBD5E1" Margin="0,14,0,4" />
-                <StackPanel x:Name="RecordingsList" />
+        <Grid Grid.Row="1" x:Name="ClipboardPane" Visibility="Collapsed" Margin="0,12,0,0" RowSpacing="8">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button x:Name="PauseButton" Content="Pause" Click="PauseButton_Click" />
+                <Button Content="Clear" Click="ClearClipboard_Click" />
+                <TextBlock x:Name="ClipboardCount" Foreground="{StaticResource SecondaryTextBrush}" VerticalAlignment="Center" />
             </StackPanel>
-        </ScrollViewer>
-
-        <!-- Shelf tab -->
-        <ScrollViewer Grid.Row="1" x:Name="ShelfPane" Visibility="Collapsed" Margin="0,16,0,0">
-            <StackPanel>
-                <TextBlock Text="FILE SHELF" FontSize="12" Foreground="#CBD5E1" Margin="0,4,0,4" />
-                <TextBlock x:Name="ShelfErrorText" FontSize="11" Foreground="#F59E0B" TextWrapping="Wrap" />
-                <StackPanel x:Name="ShelfList" />
-                <TextBlock Text="Drop files onto the panel to stash them here (drag &amp; drop wiring TODO)."
-                           FontSize="11" Foreground="#93A5C2" Margin="0,10,0,0" />
-            </StackPanel>
-        </ScrollViewer>
-
-        <!-- Clipboard tab -->
-        <ScrollViewer Grid.Row="1" x:Name="ClipboardPane" Visibility="Collapsed" Margin="0,16,0,0">
-            <StackPanel>
-                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,4">
-                    <TextBlock Text="CLIPBOARD HISTORY" FontSize="12" Foreground="#CBD5E1" VerticalAlignment="Center" />
-                    <Button x:Name="PauseButton" Content="Pause" Click="PauseButton_Click" />
-                    <Button Content="Clear" Click="ClearClipboard_Click" />
-                </StackPanel>
-                <StackPanel x:Name="ClipboardList" />
-            </StackPanel>
-        </ScrollViewer>
+            <TextBlock Grid.Row="1" x:Name="ClipboardStatus" Foreground="{StaticResource SecondaryTextBrush}" Visibility="Collapsed" />
+            <ScrollViewer Grid.Row="2">
+                <StackPanel x:Name="ClipboardList" Spacing="6" />
+            </ScrollViewer>
+        </Grid>
     </Grid>
+    </Border>
 </Window>

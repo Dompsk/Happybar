@@ -1,74 +1,93 @@
 using System;
-using System.Runtime.InteropServices;
-using Happybar.Windows.Services;
-using Microsoft.UI.Windowing;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Windows.Graphics;
 using WinRT.Interop;
 
 namespace Happybar.Windows;
 
-/// <summary>
-/// The small strip at the bottom-right of the taskbar (before the clock).
-/// It is a borderless topmost window sized to the taskbar height plus a
-/// ~12 DIP tab peeking above it, coloured from TaskbarDetector so it
-/// blends with the taskbar and follows light/dark + accent automatically.
-/// </summary>
 public sealed partial class StripWindow : Window
 {
-    public event EventHandler? Clicked;
+    private readonly DispatcherQueueTimer _hoverTimer;
+    private readonly SolidColorBrush _normalIcon = new(global::Windows.UI.Color.FromArgb(255, 208, 227, 231));
+    private readonly SolidColorBrush _selectedIcon = new(global::Windows.UI.Color.FromArgb(255, 177, 246, 226));
+    private HappybarTab _hoveredTab;
 
-    // Strip geometry in DIPs.
-    private const int StripWidthDip = 76;
-    private const int PeekDip = 12;          // how much sticks out above the taskbar
-    private const int RightMarginDip = 108;  // gap for the clock area at the far right
-
-    [DllImport("user32.dll")]
-    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
-
-    [DllImport("user32.dll")]
-    private static extern uint GetDpiForWindow(IntPtr hwnd);
-
-    private static readonly IntPtr HWND_TOPMOST = new(-1);
-    private const uint SWP_NOACTIVATE = 0x0010;
-    private const uint SWP_SHOWWINDOW = 0x0040;
+    internal IntPtr Handle { get; }
+    internal RectInt32 RailBounds { get; private set; }
+    internal event Action<HappybarTab>? TabClicked;
+    internal event Action<HappybarTab>? TabHovered;
+    internal event EventHandler<DragEventArgs>? FilesDropped;
 
     public StripWindow()
     {
         InitializeComponent();
-        ConfigurePresenter();
+        Handle = WindowNative.GetWindowHandle(this);
+        EdgeWindowing.Configure(AppWindow, Handle);
+        _hoverTimer = DispatcherQueue.CreateTimer();
+        _hoverTimer.Interval = TimeSpan.FromMilliseconds(120);
+        _hoverTimer.IsRepeating = false;
+        _hoverTimer.Tick += (_, _) => TabHovered?.Invoke(_hoveredTab);
+        Closed += (_, _) => _hoverTimer.Stop();
+        SetSelection(null);
     }
 
-    private void ConfigurePresenter()
+    internal void Position()
     {
-        var presenter = OverlappedPresenter.Create();
-        presenter.SetBorderAndTitleBar(false, false);
-        presenter.IsResizable = false;
-        presenter.IsMinimizable = false;
-        presenter.IsMaximizable = false;
-        presenter.IsAlwaysOnTop = true;
-        AppWindow.Presenter = presenter;
+        // WinUI enforces a minimum HWND width. Only expose the 48-DIP rail.
+        var bounds = EdgeWindowing.GetBounds(Handle, EdgeWindowing.RailWidth, EdgeWindowing.RailHeight);
+        if (bounds.Equals(RailBounds)) return;
+        var host = EdgeWindowing.GetBounds(Handle, 168, EdgeWindowing.RailHeight);
+        AppWindow.MoveAndResize(host);
+        RailBounds = bounds;
+        EdgeWindowing.ClipRail(Handle, host.Width - bounds.Width, host.Width, host.Height, bounds.Width / 2);
     }
 
-    public void Position()
+    internal void ShowRail()
     {
-        var info = TaskbarDetector.GetInfo();
-        Segment.Background = new SolidColorBrush(info.BarColor);
-        Root.Tag = new SolidColorBrush(info.BarColor);
-
-        IntPtr hwnd = WindowNative.GetWindowHandle(this);
-        double scale = GetDpiForWindow(hwnd) / 96.0;
-        int taskbarHeightDip = (int)Math.Round(info.Rect.Height / scale);
-        int width = (int)(StripWidthDip * scale);
-        int height = (int)((taskbarHeightDip + PeekDip) * scale);
-        int x = info.Rect.Right - (int)(RightMarginDip * scale) - width;
-        int y = info.Rect.Bottom - height;
-
-        SetWindowPos(hwnd, HWND_TOPMOST, x, y, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        Position();
+        AppWindow.Show(false);
     }
 
-    private void Root_PointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    internal void SetSelection(HappybarTab? tab)
     {
-        Clicked?.Invoke(this, EventArgs.Empty);
+        SetButtonSelection(YouTubeButton, tab == HappybarTab.YouTube);
+        SetButtonSelection(FilesButton, tab == HappybarTab.Files);
+        SetButtonSelection(ShelfButton, tab == HappybarTab.Shelf);
+        SetButtonSelection(ClipboardButton, tab == HappybarTab.Clipboard);
     }
+
+    private void SetButtonSelection(ToggleButton button, bool selected)
+    {
+        button.IsChecked = selected;
+        if (button.Content is Microsoft.UI.Xaml.Controls.IconElement icon)
+            icon.Foreground = selected ? _selectedIcon : _normalIcon;
+    }
+
+    private void Tab_PointerEntered(object sender, PointerRoutedEventArgs e)
+    {
+        if (e.Pointer.PointerDeviceType != PointerDeviceType.Mouse || sender is not ToggleButton button ||
+            !Enum.TryParse(button.Tag as string, out _hoveredTab)) return;
+        _hoverTimer.Stop();
+        _hoverTimer.Start();
+    }
+
+    private void Tab_PointerExited(object sender, PointerRoutedEventArgs e) => _hoverTimer.Stop();
+
+    private void Tab_Click(object sender, RoutedEventArgs e)
+    {
+        _hoverTimer.Stop();
+        if (sender is ToggleButton button && Enum.TryParse(button.Tag as string, out HappybarTab tab))
+            TabClicked?.Invoke(tab);
+    }
+
+    private void Quit_Click(object sender, RoutedEventArgs e) => Application.Current.Exit();
+
+    private void Root_DragOver(object sender, DragEventArgs e) => PanelWindow.AcceptFileDrop(e);
+
+    private void Root_Drop(object sender, DragEventArgs e) => FilesDropped?.Invoke(this, e);
 }

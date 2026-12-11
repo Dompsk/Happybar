@@ -1,24 +1,29 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.Runtime.InteropServices;
+using System.Linq;
 using System.Threading.Tasks;
 using Happybar.Windows.Services;
-using Microsoft.UI.Windowing;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Graphics;
+using Windows.Storage;
+using Windows.Storage.Pickers;
+using Windows.Storage.Streams;
+using Windows.UI.ViewManagement;
 using WinRT.Interop;
+using VirtualKey = Windows.System.VirtualKey;
 
 namespace Happybar.Windows;
 
-/// <summary>
-/// Expanded panel anchored flush above the taskbar at the bottom-right.
-/// Tabs: YouTube (SMTC), Files (Downloads + auto-detected Captures),
-/// Shelf (persisted paths), Clipboard (history). Hotkeys: Alt+Space
-/// toggles the panel, Alt+1..4 jump to tabs. First compile happens on
-/// Windows — expect small fix-ups there.
-/// </summary>
 public sealed partial class PanelWindow : Window
 {
     private readonly MediaService _media = new();
@@ -27,259 +32,411 @@ public sealed partial class PanelWindow : Window
     private readonly ClipboardMonitor _clipboard = new();
     private readonly ShelfService _shelf = new();
     private readonly HotkeyService _hotkeys = new();
-    private bool _isOpen;
+    private readonly StripWindow _rail;
+    private readonly DispatcherQueueTimer _mediaTimer;
+    private readonly DispatcherQueueTimer _seekTimer;
+    private readonly DispatcherQueueTimer _pointerTimer;
+    private readonly UISettings _systemSettings = new();
+    private readonly IntPtr _hwnd;
+    private IRandomAccessStreamReference? _artwork;
+    private bool _updatingProgress;
+    private bool _expanded;
+    private bool _pinned;
+    private bool _filePickerOpen;
+    private bool _animating;
+    private bool _clipToDisplay;
+    private HappybarTab _activeTab = HappybarTab.YouTube;
+    private RectInt32 _panelBounds;
+    private int _lastX = int.MinValue;
+    private double _reveal;
+    private double _motionStart;
+    private long _motionStartedAt;
+    private long _pointerLeftAt;
+    private long _previewBlockedUntil;
 
-    private const int PanelWidthDip = 800;
-    private const int PanelHeightDip = 300;
-
+    private const int PanelWidthDip = 452;
+    private const int PanelHeightDip = 288;
     private const int HotkeyToggle = 100;
-    private const int HotkeyYouTube = 101;
-    private const int HotkeyFiles = 102;
-    private const int HotkeyShelf = 103;
-    private const int HotkeyClipboard = 104;
+    private const int FirstTabHotkey = 101;
 
-    [DllImport("user32.dll")]
-    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
-
-    [DllImport("user32.dll")]
-    private static extern uint GetDpiForWindow(IntPtr hwnd);
-
-    private static readonly IntPtr HWND_TOPMOST = new(-1);
-    private const uint SWP_NOACTIVATE = 0x0010;
-    private const uint SWP_SHOWWINDOW = 0x0040;
-    private const uint SWP_HIDEWINDOW = 0x0080;
-
-    public PanelWindow()
+    internal PanelWindow(StripWindow rail)
     {
+        _rail = rail;
         InitializeComponent();
-        var presenter = OverlappedPresenter.Create();
-        presenter.SetBorderAndTitleBar(false, false);
-        presenter.IsResizable = false;
-        presenter.IsMinimizable = false;
-        presenter.IsMaximizable = false;
-        presenter.IsAlwaysOnTop = true;
-        AppWindow.Presenter = presenter;
+        _hwnd = WindowNative.GetWindowHandle(this);
+        EdgeWindowing.Configure(AppWindow, _hwnd);
 
-        _media.Changed += (_, _) =>
+        _pointerTimer = DispatcherQueue.CreateTimer();
+        _pointerTimer.Interval = TimeSpan.FromMilliseconds(75);
+        _pointerTimer.Tick += (_, _) => CheckPointer();
+
+        _mediaTimer = DispatcherQueue.CreateTimer();
+        _mediaTimer.Interval = TimeSpan.FromMilliseconds(500);
+        _mediaTimer.Tick += (_, _) => UpdateTimeline();
+        _seekTimer = DispatcherQueue.CreateTimer();
+        _seekTimer.Interval = TimeSpan.FromMilliseconds(350);
+        _seekTimer.IsRepeating = false;
+        _seekTimer.Tick += async (_, _) =>
         {
-            DispatcherQueue.TryEnqueue(() =>
-            {
-                TrackTitle.Text = string.IsNullOrEmpty(_media.Title) ? "Nothing playing" : _media.Title;
-                TrackArtist.Text = _media.Artist;
-                PlayButton.Content = _media.IsPlaying ? "❚❚" : "⏵";
-            });
+            if (_media.CanSeek) await RunMediaCommandAsync(() => _media.SeekAsync(TimeSpan.FromSeconds(Progress.Value)));
         };
+        _media.Changed += Media_Changed;
         _ = _media.InitAsync();
+        PlayButton.Click += async (_, _) => await RunMediaCommandAsync(_media.TogglePlayAsync);
+        NextButton.Click += async (_, _) => await RunMediaCommandAsync(_media.NextAsync);
+        PrevButton.Click += async (_, _) => await RunMediaCommandAsync(_media.PreviousAsync);
 
-        PlayButton.Click += async (_, _) => await _media.TogglePlayAsync();
-        NextButton.Click += async (_, _) => await _media.NextAsync();
-        PrevButton.Click += async (_, _) => await _media.PreviousAsync();
-
-        // Files / captures / clipboard / shelf wiring.
-        CaptureFolderText.Text =
-            "Captures auto-detected:\n" +
-            "Screenshots: " + string.Join("  ·  ", CaptureFolderLocator.ScreenshotFolders) + "\n" +
-            "Recordings: " + string.Join("  ·  ", CaptureFolderLocator.RecordingFolders);
-        _downloads.Changed += (_, _) => DispatcherQueue.TryEnqueue(PopulateDownloads);
-        _captures.Changed += (_, _) => DispatcherQueue.TryEnqueue(PopulateCaptures);
-        _clipboard.Changed += (_, _) => DispatcherQueue.TryEnqueue(PopulateClipboard);
-        _shelf.Changed += (_, _) => DispatcherQueue.TryEnqueue(PopulateShelf);
-        PopulateDownloads();
-        PopulateCaptures();
+        _downloads.Changed += (_, _) => DispatcherQueue.TryEnqueue(PopulateFiles);
+        _captures.Changed += (_, _) => DispatcherQueue.TryEnqueue(PopulateFiles);
+        _clipboard.Changed += (_, _) => PopulateClipboard();
+        _shelf.Changed += (_, _) => PopulateShelf();
+        PopulateFiles();
         PopulateClipboard();
         PopulateShelf();
         _clipboard.Start();
 
-        // Global hotkeys: Alt+Space toggle, Alt+1..4 tabs.
-        try
+        if (_hotkeys.Attach(_hwnd))
         {
-            IntPtr hwnd = WindowNative.GetWindowHandle(this);
-            if (_hotkeys.Attach(hwnd))
-            {
-                _hotkeys.HotkeyPressed += id => DispatcherQueue.TryEnqueue(() => HandleHotkey(id));
-                _hotkeys.Register(HotkeyToggle, HotkeyService.MOD_ALT, HotkeyService.VK_SPACE);
-                _hotkeys.Register(HotkeyYouTube, HotkeyService.MOD_ALT, 0x31);
-                _hotkeys.Register(HotkeyFiles, HotkeyService.MOD_ALT, 0x32);
-                _hotkeys.Register(HotkeyShelf, HotkeyService.MOD_ALT, 0x33);
-                _hotkeys.Register(HotkeyClipboard, HotkeyService.MOD_ALT, 0x34);
-            }
+            _hotkeys.HotkeyPressed += id => DispatcherQueue.TryEnqueue(() => HandleHotkey(id));
+            _hotkeys.Register(HotkeyToggle, HotkeyService.MOD_ALT, HotkeyService.VK_SPACE);
+            foreach (var tab in Enum.GetValues<HappybarTab>())
+                _hotkeys.Register(FirstTabHotkey + (int)tab, HotkeyService.MOD_ALT, (uint)('1' + (int)tab));
         }
-        catch
+
+        Root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(Root_KeyDown), true);
+        Closed += (_, _) =>
         {
-            // Hotkeys are best-effort (e.g. another app owns Alt+Space).
-        }
+            _mediaTimer.Stop();
+            _seekTimer.Stop();
+            StopMotion();
+            _pointerTimer.Stop();
+            _media.Dispose();
+            _clipboard.Stop();
+            _hotkeys.Dispose();
+            _captures.Dispose();
+            _downloads.Dispose();
+        };
     }
 
     private void HandleHotkey(int id)
     {
-        switch (id)
+        if (id == HotkeyToggle)
         {
-            case HotkeyToggle:
-                Toggle();
-                break;
-            case HotkeyYouTube: ShowPane("youtube"); break;
-            case HotkeyFiles: ShowPane("files"); break;
-            case HotkeyShelf: ShowPane("shelf"); break;
-            case HotkeyClipboard: ShowPane("clipboard"); break;
+            Toggle();
+            return;
+        }
+        var tab = (HappybarTab)(id - FirstTabHotkey);
+        if (Enum.IsDefined(tab)) Open(tab);
+    }
+
+    private void SelectTab(HappybarTab tab)
+    {
+        _rail.SetSelection(tab);
+        if (_activeTab == tab) return;
+        _activeTab = tab;
+        PaneTitle.Text = tab.ToString();
+        YouTubePane.Visibility = ToVisibility(tab == HappybarTab.YouTube);
+        FilesPane.Visibility = ToVisibility(tab == HappybarTab.Files);
+        ShelfPane.Visibility = ToVisibility(tab == HappybarTab.Shelf);
+        ClipboardPane.Visibility = ToVisibility(tab == HappybarTab.Clipboard);
+        MediaStatus.Text = "";
+        if (tab == HappybarTab.Shelf) PopulateShelf();
+        UpdateTimeline();
+    }
+
+    private async void Media_Changed(object? sender, EventArgs e)
+    {
+        TrackTitle.Text = !string.IsNullOrWhiteSpace(_media.Title) ? _media.Title :
+            _media.HasSession ? "Media session" : "Nothing playing";
+        TrackArtist.Text = _media.HasSession ? _media.Artist : "Open YouTube or play media in another app.";
+        PlayIcon.Symbol = _media.IsPlaying ? Symbol.Pause : Symbol.Play;
+        AutomationProperties.SetName(PlayButton, _media.IsPlaying ? "Pause" : "Play");
+        PlayButton.IsEnabled = _media.CanTogglePlay;
+        NextButton.IsEnabled = _media.CanGoNext;
+        PrevButton.IsEnabled = _media.CanGoPrevious;
+        UpdateTimeline();
+
+        var artwork = _media.Artwork;
+        if (Equals(artwork, _artwork)) return;
+        _artwork = artwork;
+        TrackArtwork.Source = null;
+        if (artwork == null) return;
+
+        try
+        {
+            using var stream = await artwork.OpenReadAsync();
+            var image = new BitmapImage { DecodePixelWidth = 180 };
+            await image.SetSourceAsync(stream);
+            if (Equals(artwork, _artwork)) TrackArtwork.Source = image;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine(ex);
         }
     }
 
-    private void ShowPane(string name)
+    private void UpdateTimeline()
     {
-        if (!_isOpen) Toggle();
-        YouTubePane.Visibility = name == "youtube" ? Visibility.Visible : Visibility.Collapsed;
-        FilesPane.Visibility = name == "files" ? Visibility.Visible : Visibility.Collapsed;
-        ShelfPane.Visibility = name == "shelf" ? Visibility.Visible : Visibility.Collapsed;
-        ClipboardPane.Visibility = name == "clipboard" ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    private void TabButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button button && button.Tag is string tag)
-            ShowPane(tag);
-    }
-
-    private void PauseButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (_clipboard.History.IsPaused)
+        if (_activeTab != HappybarTab.YouTube) return;
+        _updatingProgress = true;
+        try
         {
-            _clipboard.History.Resume();
-            PauseButton.Content = "Pause";
+            TimeSpan duration = _media.Duration;
+            Timeline.Visibility = ToVisibility(duration > TimeSpan.Zero);
+            Progress.IsEnabled = _media.CanSeek;
+            if (duration <= TimeSpan.Zero || _seekTimer.IsRunning) return;
+            Progress.Maximum = Math.Max(1, duration.TotalSeconds);
+            Progress.Value = _media.Position.TotalSeconds;
+            UpdateTrackTime(_media.Position);
         }
-        else
+        finally
         {
-            _clipboard.History.Pause();
-            PauseButton.Content = "Resume";
+            _updatingProgress = false;
         }
     }
 
-    private void ClearClipboard_Click(object sender, RoutedEventArgs e)
+    private void Progress_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
     {
-        _clipboard.History.Clear();
-        PopulateClipboard();
+        if (_seekTimer == null || _updatingProgress || !_media.CanSeek) return;
+        UpdateTrackTime(TimeSpan.FromSeconds(e.NewValue));
+        _seekTimer.Stop();
+        _seekTimer.Start();
     }
 
-    // MARK: - Population
-
-    private void PopulateDownloads()
+    private void UpdateTrackTime(TimeSpan position)
     {
-        DownloadsList.Children.Clear();
-        foreach (var item in _downloads.RecentFiles)
-            DownloadsList.Children.Add(MakeRow(item.Name, $"{FormatSize(item.Size)} · {item.Modified:d MMM HH:mm}", item.FullPath));
-        foreach (var item in _downloads.RecentImages)
-            DownloadsList.Children.Add(MakeRow(item.Name, $"{FormatSize(item.Size)} · {item.Modified:d MMM HH:mm}", item.FullPath));
-        if (DownloadsList.Children.Count == 0)
-            DownloadsList.Children.Add(MakeEmptyRow("No recent downloads"));
+        string format = _media.Duration.TotalHours >= 1 ? @"h\:mm\:ss" : @"m\:ss";
+        TrackTime.Text = $"{position.ToString(format)} / {_media.Duration.ToString(format)}";
     }
 
-    private void PopulateCaptures()
-    {
-        ScreenshotsList.Children.Clear();
-        foreach (var item in _captures.RecentScreenshots)
-            ScreenshotsList.Children.Add(MakeRow(item.Name, $"{FormatSize(item.Size)} · {item.Modified:d MMM HH:mm}", item.FullPath));
-        if (ScreenshotsList.Children.Count == 0)
-            ScreenshotsList.Children.Add(MakeEmptyRow("No screenshots yet — press Win+PrtSc"));
+    private async Task RunMediaCommandAsync(Func<Task<bool>> command) =>
+        MediaStatus.Text = await command() ? "" : "This media app could not perform that action.";
 
-        RecordingsList.Children.Clear();
-        foreach (var item in _captures.RecentRecordings)
-            RecordingsList.Children.Add(MakeRow("▶ " + item.Name, $"{FormatSize(item.Size)} · {item.Modified:d MMM HH:mm}", item.FullPath));
-        if (RecordingsList.Children.Count == 0)
-            RecordingsList.Children.Add(MakeEmptyRow("No recordings yet — press Win+G / Win+Shift+S record"));
-    }
+    private void FileSearch_TextChanged(object sender, TextChangedEventArgs e) => PopulateFiles();
 
-    private void PopulateClipboard()
+    private void FileFilter_SelectionChanged(object sender, SelectionChangedEventArgs e) => PopulateFiles();
+
+    private void PopulateFiles()
     {
-        ClipboardList.Children.Clear();
-        foreach (var entry in _clipboard.History.Entries)
+        if (FilesList == null) return;
+        string query = FileSearch.Text.Trim();
+        int filter = FileFilter.SelectedIndex;
+        FilesList.Children.Clear();
+        AddFileSection("Downloads", _downloads.RecentFiles.Concat(_downloads.RecentImages));
+        AddFileSection("Screenshots", _captures.RecentScreenshots);
+        AddFileSection("Recordings", _captures.RecentRecordings);
+        if (FilesList.Children.Count == 0)
+            FilesList.Children.Add(MakeMessage(query.Length == 0 ? "No recent files in this view" : "No matching files"));
+
+        void AddFileSection(string title, IEnumerable<FileItem> items)
         {
-            var captured = entry;
-            ClipboardList.Children.Add(MakeRow(entry.Text, entry.Date.ToString("HH:mm"), null, async () => await _clipboard.CopyAsync(captured)));
+            var matches = items.Where(item =>
+                item.Name.Contains(query, StringComparison.OrdinalIgnoreCase) &&
+                (filter != 1 || item.IsImage) &&
+                (filter != 2 || !item.IsImage)).OrderByDescending(item => item.Modified);
+            bool hasMatches = false;
+            foreach (var item in matches)
+            {
+                if (!hasMatches) FilesList.Children.Add(MakeMessage(title));
+                hasMatches = true;
+                FilesList.Children.Add(MakeRow(item.Name, $"{FormatSize(item.Size)} · {item.Modified:g}", item.FullPath,
+                    MakeButton("Open", item.Name, () => OpenPath(item.FullPath)),
+                    MakeButton("Save to Shelf", item.Name, () => _shelf.Add(new[] { item.FullPath }))));
+            }
         }
-        if (ClipboardList.Children.Count == 0)
-            ClipboardList.Children.Add(MakeEmptyRow(
-                _clipboard.History.IsPaused ? "Clipboard tracking paused" : "No copied text yet"));
+    }
+
+    private void Shelf_DragOver(object sender, DragEventArgs e) => AcceptFileDrop(e);
+
+    internal static void AcceptFileDrop(DragEventArgs e)
+    {
+        e.AcceptedOperation = e.DataView.Contains(StandardDataFormats.StorageItems)
+            ? DataPackageOperation.Copy : DataPackageOperation.None;
+        e.Handled = true;
+    }
+
+    private async void Shelf_Drop(object sender, DragEventArgs e) => await ReceiveFilesAsync(e);
+
+    internal async Task ReceiveFilesAsync(DragEventArgs e)
+    {
+        if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        var deferral = e.GetDeferral();
+        e.Handled = true;
+        try
+        {
+            SelectTab(HappybarTab.Shelf);
+            var items = await e.DataView.GetStorageItemsAsync();
+            AddStorageFiles(items.OfType<StorageFile>());
+        }
+        catch (Exception ex)
+        {
+            ShowShelfError($"Could not add the dropped files: {ex.Message}");
+        }
+        finally
+        {
+            deferral.Complete();
+        }
+    }
+
+    private async void AddFiles_Click(object sender, RoutedEventArgs e)
+    {
+        _filePickerOpen = true;
+        try
+        {
+            var picker = new FileOpenPicker();
+            InitializeWithWindow.Initialize(picker, _hwnd);
+            picker.FileTypeFilter.Add("*");
+            var items = await picker.PickMultipleFilesAsync();
+            if (items.Count > 0) AddStorageFiles(items);
+        }
+        catch (Exception ex)
+        {
+            ShowShelfError($"Could not select files: {ex.Message}");
+        }
+        finally
+        {
+            _filePickerOpen = false;
+        }
+    }
+
+    private void AddStorageFiles(IEnumerable<StorageFile> files)
+    {
+        string[] paths = files.Select(file => file.Path).Where(path => File.Exists(path)).ToArray();
+        if (paths.Length > 0) _shelf.Add(paths);
+        else ShowShelfError("Choose files with a path on this PC.");
     }
 
     private void PopulateShelf()
     {
         ShelfList.Children.Clear();
-        ShelfErrorText.Text = _shelf.LastError ?? "";
+        ShowShelfError(_shelf.LastError);
         foreach (var record in _shelf.Records)
         {
             bool exists = ShelfService.Exists(record);
-            string meta = exists ? record.FullPath : record.FullPath + "  (unavailable)";
-            ShelfList.Children.Add(MakeRow(record.Name, meta, exists ? record.FullPath : null));
+            var open = MakeButton("Open", record.Name, () => OpenPath(record.FullPath));
+            open.IsEnabled = exists;
+            ShelfList.Children.Add(MakeRow(record.Name, exists ? record.FullPath : $"Unavailable · {record.FullPath}",
+                exists ? record.FullPath : null, open,
+                MakeButton("Remove", record.Name, () => _shelf.Remove(record))));
         }
-        if (ShelfList.Children.Count == 0)
-            ShelfList.Children.Add(MakeEmptyRow("Shelf is empty"));
+        if (ShelfList.Children.Count == 0) ShelfList.Children.Add(MakeMessage("Shelf is empty"));
     }
 
-    private Border MakeRow(string title, string meta, string? openPath, Func<Task>? onClick = null)
+    private void ShowShelfError(string? error)
     {
-        var panel = new StackPanel();
-        var titleBlock = new TextBlock
-        {
-            Text = title,
-            FontSize = 13.5,
-            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-            Foreground = new SolidColorBrush(Microsoft.UI.Colors.White),
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            MaxLines = 1
-        };
-        var metaBlock = new TextBlock
-        {
-            Text = meta,
-            FontSize = 11.5,
-            Foreground = new SolidColorBrush(Microsoft.UI.Colors.Gray),
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            MaxLines = 1
-        };
-        panel.Children.Add(titleBlock);
-        panel.Children.Add(metaBlock);
-
-        var border = new Border
-        {
-            Background = new SolidColorBrush(Windows.UI.Color.FromArgb(14, 255, 255, 255)),
-            Padding = new Thickness(12, 10, 12, 10),
-            Margin = new Thickness(0, 4, 0, 4),
-            CornerRadius = new CornerRadius(14),
-            Child = panel
-        };
-        if (openPath != null || onClick != null)
-        {
-            border.PointerPressed += async (_, _) =>
-            {
-                if (onClick != null) await onClick();
-                else if (openPath != null) OpenPath(openPath);
-            };
-        }
-        return border;
+        ShelfErrorText.Text = error ?? "";
+        ShelfErrorText.Visibility = ToVisibility(!string.IsNullOrEmpty(error));
     }
 
-    private Border MakeEmptyRow(string text)
+    private void PauseButton_Click(object sender, RoutedEventArgs e) =>
+        _clipboard.SetPaused(!_clipboard.History.IsPaused);
+
+    private void ClearClipboard_Click(object sender, RoutedEventArgs e)
     {
-        return new Border
+        _clipboard.Clear();
+        ShowClipboardStatus("");
+    }
+
+    private void PopulateClipboard()
+    {
+        ClipboardList.Children.Clear();
+        PauseButton.Content = _clipboard.History.IsPaused ? "Resume" : "Pause";
+        ClipboardCount.Text = $"{_clipboard.History.Entries.Count}/{ClipboardHistory.MaxEntries}";
+        foreach (var entry in _clipboard.History.Entries)
         {
-            Padding = new Thickness(12, 10, 12, 10),
-            Margin = new Thickness(0, 4, 0, 4),
-            Child = new TextBlock
+            string preview = entry.Text.Split(new[] { '\r', '\n' }, 2)[0];
+            if (preview.Length > 80) preview = preview[..80] + "…";
+            ClipboardList.Children.Add(MakeRow(entry.Text, entry.Date.ToString("HH:mm"), null,
+                MakeButton("Copy", preview, () => ShowClipboardStatus(
+                    _clipboard.Copy(entry) ? "Copied to clipboard" : "Clipboard is busy. Try again.")),
+                MakeButton("Remove", preview, () => _clipboard.Remove(entry.Id))));
+        }
+        if (ClipboardList.Children.Count == 0)
+            ClipboardList.Children.Add(MakeMessage(_clipboard.History.IsPaused ?
+                "Clipboard tracking paused" : "Copy text in another app to see it here"));
+    }
+
+    private void ShowClipboardStatus(string message)
+    {
+        ClipboardStatus.Text = message;
+        ClipboardStatus.Visibility = ToVisibility(message.Length > 0);
+    }
+
+    private static Border MakeRow(string title, string details, string? dragPath, params Button[] buttons)
+    {
+        var description = new StackPanel
+        {
+            Padding = new Thickness(2, 3, 4, 3),
+            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+            Children =
             {
-                Text = text,
-                FontSize = 12,
-                Foreground = new SolidColorBrush(Microsoft.UI.Colors.Gray)
+                new TextBlock
+                {
+                    Text = title, FontSize = 14, TextWrapping = TextWrapping.Wrap,
+                    TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 2
+                },
+                new TextBlock
+                {
+                    Text = details, FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis,
+                    Foreground = new SolidColorBrush(global::Windows.UI.Color.FromArgb(255, 171, 196, 197))
+                }
             }
         };
+        if (dragPath != null)
+        {
+            description.CanDrag = true;
+            description.DragStarting += async (_, args) =>
+            {
+                var deferral = args.GetDeferral();
+                try
+                {
+                    var file = await StorageFile.GetFileFromPathAsync(dragPath);
+                    args.Data.SetStorageItems(new[] { file }, readOnly: true);
+                    args.AllowedOperations = DataPackageOperation.Copy;
+                }
+                catch { args.Cancel = true; }
+                finally { deferral.Complete(); }
+            };
+        }
+
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+        foreach (var button in buttons) actions.Children.Add(button);
+        var row = new Grid { ColumnSpacing = 8, Children = { description, actions } };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(actions, 1);
+        return new Border
+        {
+            Background = new SolidColorBrush(global::Windows.UI.Color.FromArgb(255, 32, 58, 62)),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(10, 4, 8, 4),
+            Child = row
+        };
     }
+
+    private static Button MakeButton(string label, string item, Action action)
+    {
+        var button = new Button { Content = label };
+        AutomationProperties.SetName(button, $"{label} {item}");
+        button.Click += (_, _) => action();
+        return button;
+    }
+
+    private static TextBlock MakeMessage(string text) => new()
+    {
+        Text = text, Margin = new Thickness(0, 4, 0, 0),
+        Foreground = new SolidColorBrush(Microsoft.UI.Colors.LightSteelBlue)
+    };
 
     private static void OpenPath(string path)
     {
         try
         {
-            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+            if (File.Exists(path)) Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
         }
-        catch
+        catch (Exception ex)
         {
-            // File moved/deleted since the scan — ignore.
+            Debug.WriteLine(ex);
         }
     }
 
@@ -288,38 +445,171 @@ public sealed partial class PanelWindow : Window
         string[] units = { "B", "KB", "MB", "GB" };
         double size = bytes;
         int unit = 0;
-        while (size >= 1024 && unit < units.Length - 1) { size /= 1024; unit++; }
+        while (size >= 1024 && unit < units.Length - 1)
+        {
+            size /= 1024;
+            unit++;
+        }
         return unit == 0 ? $"{bytes} B" : $"{size:0.#} {units[unit]}";
     }
 
-    // MARK: - Positioning / toggle (unchanged behaviour)
+    private static Visibility ToVisibility(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
 
-    public void Position()
+    internal void Preview(HappybarTab tab)
     {
-        var info = TaskbarDetector.GetInfo();
-        IntPtr hwnd = WindowNative.GetWindowHandle(this);
-        double scale = GetDpiForWindow(hwnd) / 96.0;
-        int width = (int)(PanelWidthDip * scale);
-        int height = (int)(PanelHeightDip * scale);
-        int x = info.Rect.Right - width;
-        int y = info.Rect.Top - height;
-        SetWindowPos(hwnd, HWND_TOPMOST, x, y, width, height, SWP_NOACTIVATE);
+        if (_pinned || Environment.TickCount64 < _previewBlockedUntil) return;
+        SelectTab(tab);
+        ShowPanel(activate: false);
+    }
+
+    private void ShowPanel(bool activate)
+    {
+        if (!AppWindow.IsVisible)
+        {
+            _rail.Position();
+            _panelBounds = EdgeWindowing.GetBounds(_rail.Handle, PanelWidthDip, PanelHeightDip, EdgeWindowing.RailWidth);
+            bool clipToDisplay = EdgeWindowing.HasDisplayOnRight(_rail.RailBounds.X + _rail.RailBounds.Width);
+            if (_clipToDisplay && !clipToDisplay) EdgeWindowing.ClearClip(_hwnd);
+            _clipToDisplay = clipToDisplay;
+            AppWindow.MoveAndResize(_panelBounds);
+            _lastX = int.MinValue;
+            SetReveal(_systemSettings.AnimationsEnabled ? 0 : 1);
+            AppWindow.Show(activate);
+            _lastX = int.MinValue;
+            SetReveal(_reveal);
+        }
+        else if (activate)
+        {
+            AppWindow.Show(true);
+            _lastX = int.MinValue;
+            SetReveal(_reveal);
+        }
+        if (_expanded) return;
+        _expanded = true;
+        _pointerLeftAt = 0;
+        _pointerTimer.Start();
+        UpdateTimeline();
+        _mediaTimer.Start();
+        StartMotion();
+    }
+
+    private void HidePanel(bool blockPreview = false)
+    {
+        if (!_expanded) return;
+        _expanded = false;
+        if (blockPreview) _previewBlockedUntil = Environment.TickCount64 + 500;
+        SetPinned(false);
+        _pointerTimer.Stop();
+        _mediaTimer.Stop();
+        _rail.SetSelection(null);
+        StartMotion();
+    }
+
+    private void StartMotion()
+    {
+        if (!_systemSettings.AnimationsEnabled)
+        {
+            FinishMotion(_expanded ? 1 : 0);
+            return;
+        }
+        _motionStart = _reveal;
+        _motionStartedAt = Stopwatch.GetTimestamp();
+        if (!_animating)
+        {
+            _animating = true;
+            CompositionTarget.Rendering += RenderMotion;
+        }
+        RenderMotion(this, null);
+    }
+
+    private void StopMotion()
+    {
+        if (!_animating) return;
+        CompositionTarget.Rendering -= RenderMotion;
+        _animating = false;
+    }
+
+    private void RenderMotion(object? sender, object? args)
+    {
+        double target = _expanded ? 1 : 0;
+        double duration = (_expanded ? 330 : 240) * Math.Abs(target - _motionStart);
+        double elapsed = Stopwatch.GetElapsedTime(_motionStartedAt).TotalMilliseconds;
+        if (elapsed >= duration)
+        {
+            FinishMotion(target);
+            return;
+        }
+
+        double position = elapsed / duration;
+        double eased = position * position * (3 - 2 * position);
+        SetReveal(_motionStart + (target - _motionStart) * eased);
+    }
+
+    private void FinishMotion(double target)
+    {
+        StopMotion();
+        SetReveal(target);
+        if (!_expanded) AppWindow.Hide();
+    }
+
+    private void SetReveal(double reveal)
+    {
+        _reveal = reveal;
+        int edge = _rail.RailBounds.X + _rail.RailBounds.Width;
+        int x = edge - (int)Math.Round((edge - _panelBounds.X) * reveal);
+        if (x == _lastX) return;
+        _lastX = x;
+        // Keep the drawer at its final size and move it in sync with XAML rendering.
+        if (_clipToDisplay)
+            EdgeWindowing.ClipDrawerToScreen(_hwnd, Math.Min(edge - x, _panelBounds.Width), _panelBounds.Height);
+        EdgeWindowing.MoveDrawer(_hwnd, _rail.Handle, x, _panelBounds.Y);
+    }
+
+    private void CheckPointer()
+    {
+        if (_pinned || _filePickerOpen || FileFilter.IsDropDownOpen ||
+            EdgeWindowing.ContainsPointer(_rail.RailBounds) || EdgeWindowing.ContainsPointer(_panelBounds))
+        {
+            _pointerLeftAt = 0;
+            return;
+        }
+
+        long now = Environment.TickCount64;
+        if (_pointerLeftAt == 0) _pointerLeftAt = now;
+        else if (now - _pointerLeftAt >= 280) HidePanel();
+    }
+
+    private void SetPinned(bool pinned)
+    {
+        _pinned = pinned;
+        PinButton.IsChecked = pinned;
+        string label = pinned ? "Unpin panel" : "Pin panel";
+        AutomationProperties.SetName(PinButton, label);
+        ToolTipService.SetToolTip(PinButton, label);
     }
 
     public void Toggle()
     {
-        IntPtr hwnd = WindowNative.GetWindowHandle(this);
-        if (_isOpen)
-        {
-            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_HIDEWINDOW);
-            _isOpen = false;
-        }
-        else
-        {
-            Position();
-            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-            _isOpen = true;
-        }
+        if (_expanded) HidePanel(blockPreview: true);
+        else Open(_activeTab);
+    }
+
+    internal void Open(HappybarTab tab)
+    {
+        SelectTab(tab);
+        SetPinned(true);
+        ShowPanel(activate: true);
+    }
+
+    private void PinButton_Click(object sender, RoutedEventArgs e) => SetPinned(PinButton.IsChecked == true);
+
+    private void CloseButton_Click(object sender, RoutedEventArgs e) => HidePanel(blockPreview: true);
+
+    private void Root_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Handled || e.Key != VirtualKey.Escape) return;
+        HidePanel(blockPreview: true);
+        e.Handled = true;
     }
 
     private async void UpdateButton_Click(object sender, RoutedEventArgs e)
@@ -342,4 +632,5 @@ public sealed partial class PanelWindow : Window
         UpdateButton.Content = original;
         UpdateButton.IsEnabled = true;
     }
+
 }

@@ -48,7 +48,7 @@ open /Applications/Happybar.app
 
 ## Windows (in development)
 
-Happybar for Windows is a separate native WinUI 3 app (the macOS build above cannot run on Windows). It is still in development: the interactive prototype works today, and the real app builds from source on a Windows machine.
+Happybar for Windows is a native WinUI 3 app with YouTube media controls, searchable recent files, a persistent file Shelf, and clipboard history. An interactive browser prototype is also available.
 
 ### Try the prototype (any OS, incl. macOS)
 
@@ -71,7 +71,6 @@ Click the small tab peeking out of the bottom-right of the taskbar to expand the
 Prerequisites:
 
 - Windows 10 build 19041+ or Windows 11
-- Visual Studio 2022 with the **Universal Windows Platform development** and **Windows App SDK** workloads
 - .NET 8 SDK
 
 Then, in PowerShell:
@@ -79,13 +78,11 @@ Then, in PowerShell:
 ```powershell
 git clone https://github.com/dompsk/Happybar.git
 cd Happybar\windows\Happybar.Windows
-dotnet restore
-dotnet build -c Release
+dotnet build -c Release -p:Platform=x64
+& ".\bin\x64\Release\net8.0-windows10.0.19041.0\Happybar.Windows.exe"
 ```
 
-Or open `Happybar.Windows.csproj` in Visual Studio and press **F5** to debug. The app shows a small strip at the bottom-right of the taskbar (left of the clock), coloured to blend with your taskbar theme; click it to expand the panel above the taskbar.
-
-> **Note:** The Windows app has not had its first compile pass yet (it was scaffolded on macOS, where WinUI cannot build), so expect a few small fix-ups on the first build. See `windows/README.md` for the architecture, macOS→Windows API mapping and milestones.
+Hover over an icon on the Edge Rail at the upper-right edge of the primary display to slide its tab out to the left. Move the pointer away to collapse the drawer, or click an icon to keep it open. Use `Alt+Space` to toggle it and `Alt+1–4` to open YouTube, Files, Shelf, or Clipboard. See [the Windows guide](windows/README.md) for usage and portable builds.
 
 ---
 

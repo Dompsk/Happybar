@@ -21,7 +21,7 @@ public sealed class ShelfService
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "Happybar", "shelf.json");
 
-    private readonly List<ShelfRecord> _records = new();
+    private List<ShelfRecord> _records = new();
     public IReadOnlyList<ShelfRecord> Records => _records;
     public string? LastError { get; private set; }
 
@@ -31,27 +31,19 @@ public sealed class ShelfService
 
     public void Add(IEnumerable<string> paths)
     {
+        var updated = new List<ShelfRecord>(_records);
         foreach (string path in paths)
         {
-            _records.RemoveAll(r => string.Equals(r.FullPath, path, StringComparison.OrdinalIgnoreCase));
-            _records.Insert(0, new ShelfRecord(path, Path.GetFileName(path)));
+            if (!File.Exists(path)) continue;
+            updated.RemoveAll(r => string.Equals(r.FullPath, path, StringComparison.OrdinalIgnoreCase));
+            updated.Insert(0, new ShelfRecord(path, Path.GetFileName(path)));
         }
-        Persist();
-        Changed?.Invoke(this, EventArgs.Empty);
+        if (!updated.SequenceEqual(_records)) Persist(updated);
     }
 
     public void Remove(ShelfRecord record)
     {
-        _records.RemoveAll(r => r.FullPath == record.FullPath);
-        Persist();
-        Changed?.Invoke(this, EventArgs.Empty);
-    }
-
-    public void Clear()
-    {
-        _records.Clear();
-        Persist();
-        Changed?.Invoke(this, EventArgs.Empty);
+        Persist(_records.Where(item => !string.Equals(item.FullPath, record.FullPath, StringComparison.OrdinalIgnoreCase)).ToList());
     }
 
     public static bool Exists(ShelfRecord record) => File.Exists(record.FullPath);
@@ -76,17 +68,28 @@ public sealed class ShelfService
         }
     }
 
-    private void Persist()
+    private void Persist(List<ShelfRecord> updated)
     {
+        string destination = StoragePath;
+        string tempFile = $"{destination}.{Guid.NewGuid():N}.tmp";
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(StoragePath)!);
-            File.WriteAllText(StoragePath, JsonSerializer.Serialize(_records));
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            File.WriteAllText(tempFile, JsonSerializer.Serialize(updated));
+            File.Move(tempFile, destination, overwrite: true);
+            _records = updated;
             LastError = null;
         }
         catch (Exception ex)
         {
             LastError = $"Could not save shelf: {ex.Message}";
         }
+        finally
+        {
+            try { File.Delete(tempFile); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        Changed?.Invoke(this, EventArgs.Empty);
     }
 }

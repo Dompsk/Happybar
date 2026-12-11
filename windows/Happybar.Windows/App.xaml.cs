@@ -14,14 +14,17 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        _panel = new PanelWindow();
         _strip = new StripWindow();
+        _panel = new PanelWindow(_strip);
 
-        // Clicking the peeking strip toggles the expanded panel.
-        _strip.Clicked += (_, _) => _panel.Toggle();
+        _strip.TabHovered += _panel.Preview;
+        _strip.TabClicked += _panel.Open;
+        _strip.FilesDropped += async (_, args) =>
+        {
+            await _panel.ReceiveFilesAsync(args);
+            _panel.Open(HappybarTab.Shelf);
+        };
 
-        _strip.Activate();
-        _strip.Position();
-        _panel.Position();
+        _strip.ShowRail();
     }
 }

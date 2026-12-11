@@ -22,7 +22,7 @@ public static class KnownFolders
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     private static extern int SHGetKnownFolderPath(ref Guid rfid, uint dwFlags, IntPtr hToken, out IntPtr ppszPath);
 
-    public static string Downloads => Resolve(FolderIdDownloads, "Desktop", "Downloads");
+    public static string Downloads => Resolve(FolderIdDownloads, FolderIdDownloads.ToString("B"), "Downloads");
     public static string Pictures => Resolve(FolderIdPictures, "My Pictures", "Pictures");
     public static string Videos => Resolve(FolderIdVideos, "My Video", "Videos");
     public static string Desktop => Resolve(FolderIdDesktop, "Desktop", "Desktop");

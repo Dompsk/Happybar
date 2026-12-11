@@ -4,44 +4,55 @@ Windows edition of Happybar for notebooks without a notch. The macOS app
 (SwiftUI/AppKit) cannot run on Windows, so this is a separate native
 WinUI 3 app reusing the same design and feature set.
 
-## Chosen design — Concept 2 revised: peeking taskbar strip
+See [Windows status and verification](STATUS.md) for the current implementation,
+resolved issues, and remaining test coverage.
 
-- A small strip sits at the bottom-right of the taskbar, just left of the
-  clock, flush with the taskbar height, with a ~12 DIP tab peeking above it.
-- Its colour is auto-detected from the taskbar (position/height via
-  `SHAppBarMessage(ABM_GETTASKBARPOS)`, light/dark + accent colour via
-  `UISettings`) so it blends in and follows theme changes.
-- Clicking/hovering the strip expands the panel upward, anchored flush
-  above the taskbar — no overlap with Start/Search (centred icons) or clock.
-- Mockups: `../docs/windows-design/concept-2.png` (source `concepts.html`).
-- Interactive browser prototype: `prototype/index.html`
-  (open it in any browser; click the peeking tab, switch tabs, use the
-  fake media controls). Append `?open` to start expanded.
+## Edge Rail
 
-## Build (on Windows)
+The rail sits flush with the upper-right edge of the primary display. Hover over
+YouTube, Files, Shelf, or Clipboard to slide its drawer to the left without
+taking focus from the current app. Move the pointer off the rail and drawer to
+collapse it. The drawer follows the Windows animation setting.
 
-Requirements: Windows 11 (or Windows 10 build 19041+), Visual Studio 2022
-with the **Universal Windows Platform development** and **Windows App SDK**
-workloads, .NET 8 SDK.
+The [browser prototype](prototype/index.html) shows the earlier taskbar design.
+
+## Build and run
+
+Use Windows 11 or Windows 10 build 19041+ and the .NET 8 SDK. The commands below target x64.
 
 ```powershell
 cd windows\Happybar.Windows
-dotnet build -c Release
+dotnet build -c Release -p:Platform=x64
+& ".\bin\x64\Release\net8.0-windows10.0.19041.0\Happybar.Windows.exe"
 ```
 
-> First build on a real Windows machine will likely surface small fix-ups
-> (this skeleton was authored on macOS, where WinUI cannot compile).
-> Treat the first build as the compile pass.
+To publish a portable folder containing the .NET and Windows App SDK runtimes, run:
+
+```powershell
+dotnet publish -c Release -r win-x64 --self-contained true -p:Platform=x64
+```
+
+Open `Happybar.Windows.exe` in the resulting `publish` folder. Keep it with the other published files.
+
+## Use the panel
+
+Click a rail icon or press `Alt+Space` to open and pin the drawer. Click **Pin panel**
+to keep a hover preview open. Use `Esc` while the panel has keyboard focus or click
+**×** to close it. Right-click the rail to quit Happybar.
+
+| Shortcut | Tab | Available actions |
+|---|---|---|
+| `Alt+1` | YouTube | Open YouTube in your browser. View the current Windows media session and control playback. Timeline, seeking, and track controls depend on the source app. |
+| `Alt+2` | Files | Search recent downloads, screenshots, and recordings. Filter by type, open files, drag them into another app, or save them to Shelf. |
+| `Alt+3` | Shelf | Drop files onto Shelf or the edge rail, or use **Add files**. Open, remove, or drag saved files out. The list remembers file paths across sessions. |
+| `Alt+4` | Clipboard | Copy again, remove individual entries, pause capture, or clear up to 20 recent text entries. History stays in memory for the current session. |
 
 ## Layout
 
-- `App.xaml(.cs)` — creates the strip + panel windows, wires the toggle.
-- `StripWindow.xaml(.cs)` — borderless topmost strip window; positions and
-  colours itself from `TaskbarDetector`; raises `Clicked`.
-- `PanelWindow.xaml(.cs)` — expanded panel (YouTube/Files/Shelf/Clipboard
-  tabs), positioned flush above the taskbar at bottom-right; `Toggle()`
-  shows/hides it; Alt+Space / Alt+1–4 hotkeys via `HotkeyService`.
-- `Services/TaskbarDetector.cs` — taskbar rect/edge + theme/accent detection.
+- `App.xaml(.cs)` connects the rail to the drawer.
+- `StripWindow.xaml(.cs)` handles hover, selection, and file drops on the rail.
+- `PanelWindow.xaml(.cs)` hosts the four tabs and handles sliding, pinning, and shortcuts.
+- `EdgeWindowing.cs` anchors both windows to the right edge and keeps the drawer on the primary display.
 - `Services/MediaService.cs` — Now Playing via SMTC (play/pause/next/prev).
 - `Services/KnownFolders.cs` — Downloads/Pictures/Videos/Desktop via
   `SHGetKnownFolderPath` (registry + `%USERPROFILE%` fallbacks).
@@ -63,23 +74,12 @@ dotnet build -c Release
 | macOS | Windows |
 |---|---|
 | MediaRemote (`NowPlayingController`) | SMTC `GlobalSystemMediaTransportControlsSessionManager` |
-| YouTube Mini Player (WKWebView) | WebView2 + injected player CSS |
-| Downloads watcher | `FileSystemWatcher` on `%USERPROFILE%\Downloads` |
+| YouTube Mini Player (WKWebView) | Open YouTube in the default browser and control it via Windows media controls |
+| Downloads watcher | `FileSystemWatcher` on the Windows Downloads known folder |
 | Screenshots/Recordings watcher | `FileSystemWatcher` on Pictures\Screenshots (or the configured capture folder) |
 | Clipboard history | `Clipboard` change notifications (text-only, pause support) |
 | Shelf | drag-and-drop + JSON store in `%LOCALAPPDATA%\Happybar` |
-| Global hotkeys | `RegisterHotKey` (Alt+Space, Alt+1–5) |
-| AirDrop | Nearby Sharing fallback (no public API) |
-| Launch at login | Task Scheduler / StartupApproved registry entry |
-| Auto-update | GitHub Releases, `Happybar-{version}.zip` asset (same scheme as macOS) |
-
-## Milestones
-
-1. Compile pass on Windows; strip + panel toggling works, colours auto-match. **← next (needs a Windows machine)**
-2. Files tab (Downloads + Screenshots + Recordings watchers), Shelf. **Implemented in code, awaiting compile pass:**
-   - `KnownFolders` resolves Downloads/Pictures/Videos via `SHGetKnownFolderPath` (registry + `%USERPROFILE%` fallbacks), so OneDrive redirection and moved shell folders are followed.
-   - `CaptureFolderLocator` auto-detects this machine's screenshot folders (`Pictures\Screenshots`, etc.) and recording folders (`Videos\Captures`, etc.) and only watches/list folders that exist.
-   - `CapturesMonitor` / `DownloadsMonitor` (`FileSystemWatcher` + debounce + 30s fallback rescan, re-resolving folders each cycle). Screenshots cap 15, recordings cap 2, downloads images 10 / files 15.
-   - `ShelfService` persists paths to `%LOCALAPPDATA%\Happybar\shelf.json` (dedup case-insensitive, missing files flagged unavailable).
-3. Clipboard history + hotkeys + tray icon + Settings (Display Mode). **Clipboard + hotkeys implemented in code, awaiting compile pass:** `ClipboardMonitor` (WinRT `ContentChanged`, history cap 20, pause/clear), `HotkeyService` (`RegisterHotKey` + window subclass: Alt+Space toggle, Alt+1–4 tabs). Tray icon still TODO.
-4. Mini Player (WebView2) and auto-update install. **Update check implemented** (`UpdateService` + panel button, same GitHub `VERSION` source as macOS; asset-existence guard + silent install still TODO).
+| Global hotkeys | `RegisterHotKey` (Alt+Space, Alt+1–4) |
+| AirDrop | Pending |
+| Launch at login | Pending |
+| Auto-update | GitHub version check only |
