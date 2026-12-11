@@ -1,0 +1,86 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#070912;font-family:"Segoe UI",-apple-system,Helvetica,Arial,sans-serif;color:#fff;padding:28px}
+h1{font-size:26px;font-weight:650;letter-spacing:.5px}
+.sub{color:#93a5c2;font-size:14px;margin:6px 0 20px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.card{border:1px solid rgba(255,255,255,.12);border-radius:18px;overflow:hidden;background:#0d1020}
+.card h3{font-size:15px;padding:12px 16px 4px}
+.card p{font-size:12px;color:#93a5c2;padding:0 16px 10px}
+.scene{position:relative;height:230px;background:radial-gradient(600px 320px at 30% 20%,#27436e,#0a0f1c)}
+.mini{position:absolute;right:18px;bottom:44px;width:300px;border-radius:16px;padding:12px 14px;background:var(--panel);color:var(--ink);border:1px solid var(--border);box-shadow:0 16px 40px rgba(0,0,0,.45)}
+.mini .hd{display:flex;align-items:center;gap:8px;font-size:11px;letter-spacing:2px;font-weight:700;color:var(--ink)}
+.mini .hd::before,.mini .hd::after{content:"";flex:1;height:1px;background:var(--line)}
+.mini .row{display:flex;align-items:center;gap:10px;padding:8px 2px;border-bottom:1px solid var(--line)}
+.mini .row:last-child{border-bottom:0}
+.mini .ic{width:26px;height:26px;border-radius:8px;flex:none}
+.mini .bar{flex:1;height:7px;border-radius:99px;background:var(--track);position:relative}
+.mini .bar i{position:absolute;left:0;top:0;bottom:0;width:46%;border-radius:99px;background:var(--accent)}
+.mini .nm{font-size:12.5px;font-weight:650}
+.mini .mt{font-size:10.5px;color:var(--sub)}
+.handle{position:absolute;right:18px;bottom:18px;display:flex;align-items:center}
+.handle .ln{width:110px;height:2px;background:var(--star)}
+.handle .dash{width:20px;height:3px;background:var(--star);margin-left:8px;clip-path:polygon(0 50%,12% 0,88% 0,100% 50%,88% 100%,12% 100%)}
+.taskbar{position:absolute;left:0;right:0;bottom:0;height:18px;background:rgba(16,20,30,.9);border-top:1px solid rgba(255,255,255,.12)}
+</style></head><body>
+<h1>Happybar for Windows — Theme Directions</h1>
+<div class="sub">Six future theme directions for the Sparkle Toolbar panel. Same layout, different skins.</div>
+<div class="grid">
+
+<div class="card" style="--panel:rgba(255,255,255,.97);--ink:#111318;--sub:#6b7280;--line:#e7e7ee;--track:#e5e7eb;--accent:#111318;--border:#e3e0f0;--star:#111318">
+  <h3>1 · Sparkle Mono (current)</h3><p>Black &amp; white line art on white glass. Clean and minimal.</p>
+  <div class="scene"><div class="mini"><div class="hd">✦ HAPPYBAR ✦</div>
+    <div class="row"><span class="ic" style="background:linear-gradient(135deg,#f59e0b,#ec4899)"></span><span style="flex:1"><span class="nm">Midnight Drive</span><div class="bar" style="margin-top:5px"><i></i></div></span></div>
+    <div class="row"><span class="ic" style="background:#38bdf8"></span><span><span class="nm">Files</span><div class="mt">Downloads · Captures</div></span></div></div>
+    <div class="handle"><span class="ln"></span><svg width="26" height="26" viewBox="0 0 100 100"><path fill="var(--star)" d="M50 2 L58 42 L98 50 L58 58 L50 98 L42 58 L2 50 L42 42 Z"/></svg><span class="dash"></span></div>
+    <div class="taskbar"></div></div>
+</div>
+
+<div class="card" style="--panel:linear-gradient(160deg,rgba(255,255,255,.88),rgba(237,233,254,.82));--ink:#1e1b3a;--sub:#6d6a8a;--line:rgba(124,58,237,.18);--track:#e7e5f5;--accent:#8b5cf6;--border:rgba(167,139,250,.45);--star:#a78bfa">
+  <h3>2 · Glass Aurora</h3><p>Frosted glass, violet-pink gradient hairline and glowing sparkle.</p>
+  <div class="scene"><div class="mini"><div class="hd">✦ HAPPYBAR ✦</div>
+    <div class="row"><span class="ic" style="background:linear-gradient(135deg,#f59e0b,#ec4899)"></span><span style="flex:1"><span class="nm">Midnight Drive</span><div class="bar" style="margin-top:5px"><i></i></div></span></div>
+    <div class="row"><span class="ic" style="background:#38bdf8"></span><span><span class="nm">Files</span><div class="mt">Downloads · Captures</div></span></div></div>
+    <div class="handle"><span class="ln"></span><svg width="26" height="26" viewBox="0 0 100 100"><path fill="var(--star)" d="M50 2 L58 42 L98 50 L58 58 L50 98 L42 58 L2 50 L42 42 Z"/></svg><span class="dash"></span></div>
+    <div class="taskbar"></div></div>
+</div>
+
+<div class="card" style="--panel:#12121fee;--ink:#edebff;--sub:#9aa3d9;--line:#2c2c54;--track:#2c2c54;--accent:#aef0c9;--border:#33335f;--star:#aef0c9">
+  <h3>3 · Dark Nebula</h3><p>Deep-space dark panel, mint-and-lavender sparkle accents.</p>
+  <div class="scene"><div class="mini"><div class="hd">✦ HAPPYBAR ✦</div>
+    <div class="row"><span class="ic" style="background:linear-gradient(135deg,#f59e0b,#ec4899)"></span><span style="flex:1"><span class="nm">Midnight Drive</span><div class="bar" style="margin-top:5px"><i></i></div></span></div>
+    <div class="row"><span class="ic" style="background:#38bdf8"></span><span><span class="nm">Files</span><div class="mt">Downloads · Captures</div></span></div></div>
+    <div class="handle"><span class="ln"></span><svg width="26" height="26" viewBox="0 0 100 100"><path fill="var(--star)" d="M50 2 L58 42 L98 50 L58 58 L50 98 L42 58 L2 50 L42 42 Z"/></svg><span class="dash"></span></div>
+    <div class="taskbar"></div></div>
+</div>
+
+<div class="card" style="--panel:#12121f;--ink:#fff;--sub:#9aa3d9;--line:#33335f;--track:#2c2c54;--accent:#aef0c9;--border:#33335f;--star:#aef0c9;font-family:'Courier New',monospace">
+  <h3>4 · Pixel Retro</h3><p>Chunky borders, hard shadows, limited pastel palette, stepped motion.</p>
+  <div class="scene"><div class="mini" style="border-radius:0;border-width:3px;box-shadow:6px 6px 0 rgba(0,0,0,.55)"><div class="hd">* HAPPYBAR *</div>
+    <div class="row" style="border:3px solid #2c2c54;background:#1b1b33"><span class="ic" style="border-radius:0;background:linear-gradient(135deg,#f59e0b,#ec4899)"></span><span style="flex:1"><span class="nm">Midnight Drive</span><div class="bar" style="margin-top:5px;border-radius:0"><i style="border-radius:0"></i></div></span></div>
+    <div class="row" style="border:3px solid #2c2c54;background:#1b1b33"><span class="ic" style="border-radius:0;background:#38bdf8"></span><span><span class="nm">Files</span><div class="mt">Downloads · Captures</div></span></div></div>
+    <div class="handle"><span class="ln"></span><svg width="26" height="26" viewBox="0 0 100 100"><path fill="var(--star)" d="M50 2 L58 42 L98 50 L58 58 L50 98 L42 58 L2 50 L42 42 Z"/></svg><span class="dash"></span></div>
+    <div class="taskbar"></div></div>
+</div>
+
+<div class="card" style="--panel:#fffbf5;--ink:#292524;--sub:#78716c;--line:#e7e5e4;--track:#e7e5e4;--accent:#b45309;--border:#e7e5e4;--star:#292524">
+  <h3>5 · Porcelain</h3><p>Warm white minimalism, stone tones, amber accent. Editorial calm.</p>
+  <div class="scene"><div class="mini"><div class="hd">✦ HAPPYBAR ✦</div>
+    <div class="row"><span class="ic" style="background:linear-gradient(135deg,#f59e0b,#ec4899)"></span><span style="flex:1"><span class="nm">Midnight Drive</span><div class="bar" style="margin-top:5px"><i></i></div></span></div>
+    <div class="row"><span class="ic" style="background:#38bdf8"></span><span><span class="nm">Files</span><div class="mt">Downloads · Captures</div></span></div></div>
+    <div class="handle"><span class="ln"></span><svg width="26" height="26" viewBox="0 0 100 100"><path fill="var(--star)" d="M50 2 L58 42 L98 50 L58 58 L50 98 L42 58 L2 50 L42 42 Z"/></svg><span class="dash"></span></div>
+    <div class="taskbar"></div></div>
+</div>
+
+<div class="card" style="--panel:#f4f6fb;--ink:#14213d;--sub:#5b6b82;--line:#dbe4f3;--track:#dbe4f3;--accent:#2563eb;--border:#c7d7f5;--star:#2563eb">
+  <h3>6 · System Accent</h3><p>Tinted by your Windows accent colour automatically (shown: blue).</p>
+  <div class="scene"><div class="mini"><div class="hd">✦ HAPPYBAR ✦</div>
+    <div class="row"><span class="ic" style="background:linear-gradient(135deg,#f59e0b,#ec4899)"></span><span style="flex:1"><span class="nm">Midnight Drive</span><div class="bar" style="margin-top:5px"><i></i></div></span></div>
+    <div class="row"><span class="ic" style="background:#38bdf8"></span><span><span class="nm">Files</span><div class="mt">Downloads · Captures</div></span></div></div>
+    <div class="handle"><span class="ln"></span><svg width="26" height="26" viewBox="0 0 100 100"><path fill="var(--star)" d="M50 2 L58 42 L98 50 L58 58 L50 98 L42 58 L2 50 L42 42 Z"/></svg><span class="dash"></span></div>
+    <div class="taskbar"></div></div>
+</div>
+
+</div>
+</body></html>
