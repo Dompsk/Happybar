@@ -5,7 +5,9 @@ Windows edition of Happybar for notebooks without a notch. The macOS app
 WinUI 3 app reusing the same design and feature set.
 
 See [Windows status and verification](STATUS.md) for the current implementation,
-resolved issues, and remaining test coverage.
+resolved issues, and remaining test coverage. The detailed future
+development plan (compile pass, compatibility hardening, distribution,
+feature completion, quality) is in [ROADMAP.md](ROADMAP.md).
 
 ## Sparkle Toolbar (current design)
 
