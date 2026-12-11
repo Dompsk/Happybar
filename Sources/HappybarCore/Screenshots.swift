@@ -55,8 +55,8 @@ public enum ScreenshotDetection {
             .map { $0 }
     }
 
-    /// Newest-first screen recordings, capped at `limit` (5 by default).
-    public static func latestRecordings(from items: [DownloadItem], limit: Int = 5) -> [DownloadItem] {
+    /// Newest-first screen recordings, capped at `limit` (3 by default).
+    public static func latestRecordings(from items: [DownloadItem], limit: Int = 3) -> [DownloadItem] {
         items
             .filter { isScreenRecording($0.url) }
             .sorted { $0.modifiedDate > $1.modifiedDate }

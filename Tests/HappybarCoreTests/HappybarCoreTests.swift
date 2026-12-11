@@ -67,7 +67,7 @@ final class HappybarCoreTests: XCTestCase {
         XCTAssertFalse(ScreenshotDetection.isScreenshot(URL(fileURLWithPath: "/tmp/การบันทึกหน้าจอ 2569-12-11.mov")))
     }
 
-    func testLatestRecordingsCapsAt5NewestFirst() {
+    func testLatestRecordingsCapsAt3NewestFirst() {
         let base = Date(timeIntervalSince1970: 0)
         var items: [DownloadItem] = []
         for i in 0..<8 {
@@ -79,9 +79,9 @@ final class HappybarCoreTests: XCTestCase {
         items.append(DownloadItem(url: URL(fileURLWithPath: "/tmp/Screenshot newest.png"), name: "Screenshot newest.png",
                                   isImage: true, modifiedDate: base.addingTimeInterval(9999), size: 1))
         let latest = ScreenshotDetection.latestRecordings(from: items)
-        XCTAssertEqual(latest.count, 5)
+        XCTAssertEqual(latest.count, 3)
         XCTAssertEqual(latest.first?.name, "Screen Recording 7.mov")
-        XCTAssertEqual(latest.last?.name, "Screen Recording 3.mov")
+        XCTAssertEqual(latest.last?.name, "Screen Recording 5.mov")
     }
 
     func testScreenshotFolderExpansion() {
