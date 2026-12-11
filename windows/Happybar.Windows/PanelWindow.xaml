@@ -12,6 +12,7 @@
             <Button Content="Files" />
             <Button Content="Shelf" />
             <Button Content="Clipboard" />
+            <Button x:Name="UpdateButton" Content="⟳ Updates" Click="UpdateButton_Click" />
             <Border Margin="16,0,0,0" Padding="10,6" CornerRadius="999" Background="#1AFFFFFF"
                     HorizontalAlignment="Right" VerticalAlignment="Center">
                 <TextBlock Text="▰ 84%" FontSize="12" Foreground="White" />

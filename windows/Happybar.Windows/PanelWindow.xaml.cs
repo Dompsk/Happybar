@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using Happybar.Windows.Services;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -57,6 +58,27 @@ public sealed partial class PanelWindow : Window
         PlayButton.Click += async (_, _) => await _media.TogglePlayAsync();
         NextButton.Click += async (_, _) => await _media.NextAsync();
         PrevButton.Click += async (_, _) => await _media.PreviousAsync();
+    }
+
+    private async void UpdateButton_Click(object sender, RoutedEventArgs e)
+    {
+        var original = (string)UpdateButton.Content;
+        UpdateButton.IsEnabled = false;
+        UpdateButton.Content = "Checking…";
+        try
+        {
+            var latest = await new UpdateService().GetLatestVersionAsync();
+            UpdateButton.Content = latest != null && UpdateService.IsNewer(latest, UpdateService.CurrentVersion)
+                ? $"Update v{latest} available"
+                : "Up to date";
+        }
+        catch
+        {
+            UpdateButton.Content = "Check failed — retry";
+        }
+        await Task.Delay(2500);
+        UpdateButton.Content = original;
+        UpdateButton.IsEnabled = true;
     }
 
     public void Position()

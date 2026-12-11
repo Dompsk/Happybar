@@ -68,6 +68,7 @@ body.open .panel{transform:translateY(0);opacity:1;pointer-events:auto}
       <button class="tab" data-pane="files">Files</button>
       <button class="tab" data-pane="shelf">Shelf</button>
       <button class="tab" data-pane="clipboard">Clipboard</button>
+      <button class="tab" id="updateBtn" title="Check for updates on GitHub">⟳ Updates</button>
       <span class="bat">▰ 84%</span>
     </div>
 
@@ -136,6 +137,28 @@ document.querySelectorAll("[data-copy]").forEach(b=>b.addEventListener("click",a
   toast.classList.add("show"); setTimeout(()=>toast.classList.remove("show"),1600);
 }));
 document.addEventListener("keydown",e=>{ if(e.key==="Escape") body.classList.remove("open"); });
+// ---- Check for updates (same source as the macOS app: raw VERSION file on GitHub) ----
+const PROTO_VERSION="0.1.0";
+let toastTimer=null;
+function showToast(msg,ms=2200){ toast.textContent=msg; toast.classList.add("show"); clearTimeout(toastTimer); toastTimer=setTimeout(()=>toast.classList.remove("show"),ms); }
+function isNewer(cand,cur){ const p=v=>v.split(".").map(x=>parseInt(x,10)||0); const a=p(cand),b=p(cur);
+  for(let i=0;i<Math.max(a.length,b.length);i++){ const d=(a[i]||0)-(b[i]||0); if(d) return d>0; } return false; }
+document.getElementById("updateBtn").addEventListener("click",async()=>{
+  showToast("Checking for updates…",4000);
+  try{
+    const ctl=new AbortController(); const t=setTimeout(()=>ctl.abort(),8000);
+    const r=await fetch("https://raw.githubusercontent.com/Dompsk/Happybar/main/VERSION",{cache:"no-store",signal:ctl.signal});
+    clearTimeout(t);
+    if(!r.ok) throw new Error("HTTP "+r.status);
+    const latest=(await r.text()).trim().replace(/^v/i,"");
+    if(isNewer(latest,PROTO_VERSION)){
+      showToast("Update available: v"+latest+" (Windows build in development)",4000);
+      setTimeout(()=>window.open("https://github.com/Dompsk/Happybar/releases/tag/v"+latest,"_blank"),700);
+    } else {
+      showToast("You're up to date (prototype "+PROTO_VERSION+")",3000);
+    }
+  }catch(e){ showToast("Couldn't check for updates — check your connection and retry",3500); }
+});
 // Environment check: Windows vs macOS (Intel vs Apple Silicon via
 // userAgentData architecture), browser viewport size, and whether the
 // browser viewport itself overlaps a display notch (safe-area inset).
