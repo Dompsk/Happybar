@@ -80,6 +80,7 @@ All notable changes to Happybar are documented here. Versions are grouped by rel
 - Accessibility labels added to header and shelf items
 
 ### Fixed
+- Downloads folder is no longer scanned at app launch (which triggered a macOS permission prompt on every update); scanning/watching now starts lazily when the Files tab is first opened, and the collapsed-notch badge reads the last known count from preferences
 - YouTube/Now Playing robustness: the MediaRemote stream child is now terminated on app quit and on SIGTERM/SIGINT (previously every killed instance left an orphan `perl … stream` process behind)
 - The adapter's stderr is drained and logged instead of filling an unread pipe, which could silently stall the stream forever
 - Stream watchdog restarts a silent stream (2 min while a track is playing, 10 min when totally silent), and opening the panel refreshes a stale (>60s silent) stream immediately
