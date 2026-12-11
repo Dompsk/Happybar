@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Happybar for Windows — Taskbar Island Prototype</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
@@ -60,6 +60,7 @@ body.open .panel{transform:translateY(0);opacity:1;pointer-events:auto}
 <div class="screen">
   <div class="desk"><div><i></i>This PC</div><div><i></i>Recycle Bin</div><div><i></i>Projects</div></div>
   <div class="hint"><h1>Happybar for Windows — Prototype</h1><p>Click the little tab peeking out of the taskbar (bottom-right)</p></div>
+  <div id="envBadge" style="position:absolute;left:16px;bottom:66px;z-index:40;background:rgba(9,10,14,.88);border:1px solid rgba(255,255,255,.16);padding:7px 12px;border-radius:999px;font-size:12px;color:#cbd5e1">Detecting environment…</div>
 
   <div class="panel" id="panel">
     <div class="tabs">
@@ -135,6 +136,38 @@ document.querySelectorAll("[data-copy]").forEach(b=>b.addEventListener("click",a
   toast.classList.add("show"); setTimeout(()=>toast.classList.remove("show"),1600);
 }));
 document.addEventListener("keydown",e=>{ if(e.key==="Escape") body.classList.remove("open"); });
+// Environment check: Windows vs macOS (Intel vs Apple Silicon via
+// userAgentData architecture), browser viewport size, and whether the
+// browser viewport itself overlaps a display notch (safe-area inset).
+(async()=>{
+  const ua=navigator.userAgent||"";
+  let platform=/Windows/.test(ua)?"Windows":/Macintosh|Mac OS X/.test(ua)?"macOS":"Other";
+  let arch="?";
+  try{ const h=await navigator.userAgentData?.getHighEntropyValues(["architecture","platform"]);
+       if(h?.architecture) arch=h.architecture; if(h?.platform) platform=h.platform; }catch(e){}
+  if(arch==="?" && /arm|aarch/i.test(ua)) arch="arm64";
+  if(arch==="?" && /x86_64|WOW64|Win64/i.test(ua)) arch="x86_64";
+  const probe=document.createElement("div");
+  probe.style.cssText="position:absolute;visibility:hidden;padding-top:env(safe-area-inset-top,0px)";
+  document.body.appendChild(probe);
+  const safeTop=parseFloat(getComputedStyle(probe).paddingTop)||0; probe.remove();
+  // NOTE: Chrome on macOS freezes both the UA ("Intel Mac OS X…") and
+  // userAgentData architecture ("x86") even on Apple Silicon, so neither
+  // can distinguish Intel vs Apple Silicon. The WebGL renderer string can
+  // ("ANGLE (Apple, ANGLE Metal Renderer: Apple M5, …)" vs Intel Iris).
+  let chip = arch;
+  try {
+    const gl = document.createElement("canvas").getContext("webgl2") || document.createElement("canvas").getContext("webgl");
+    const dbg = gl?.getExtension("WEBGL_debug_renderer_info");
+    const renderer = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : "";
+    if(/Apple/.test(renderer)) chip = "Apple Silicon";
+    else if(/Intel|Iris|UHD|HD Graphics/i.test(renderer)) chip = "Intel";
+    else if(platform==="macOS") chip = "macOS (chip unknown in browser)";
+  } catch(e) { if(platform==="macOS") chip = "macOS (chip unknown in browser)"; }
+  const kind = platform==="Windows" ? "Windows" : safeTop>0 ? "MacBook (notch)" : "Mac (no viewport notch)";
+  document.getElementById("envBadge").textContent =
+    "Environment: " + kind + " · " + chip + " · " + platform + " · " + innerWidth + "×" + innerHeight + " · safe-area top " + safeTop + "px";
+})();
 // Deep-link helpers for screenshots/recordings: ?open&pane=files|shelf|clipboard|youtube
 { const pane=new URLSearchParams(location.search).get("pane");
   if(pane){ const t=document.querySelector('.tab[data-pane="'+pane+'"]'); if(t) t.click(); } }

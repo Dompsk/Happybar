@@ -42,9 +42,20 @@ private final class SettingsNavState: ObservableObject {
     @Published var selected: SettingsSection = .general
 }
 
+private final class DeviceCheckState: ObservableObject {
+    @Published var info = DeviceInfo.current
+    @Published var checkedAt = Date()
+
+    func recheck() {
+        info = DeviceInfo.current
+        checkedAt = Date()
+    }
+}
+
 struct SettingsView: View {
     @StateObject private var settings = SettingsManager.shared
     @StateObject private var nav = SettingsNavState()
+    @StateObject private var deviceCheck = DeviceCheckState()
 
     var body: some View {
         HStack(spacing: 0) {
@@ -340,6 +351,22 @@ struct SettingsView: View {
 
     // MARK: - About
 
+    private func deviceRow(label: String, value: String) -> some View {
+        HStack(alignment: .top) {
+            Text(label)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(width: 110, alignment: .leading)
+            Text(value)
+                .font(.system(size: 12))
+                .foregroundStyle(.primary)
+                .lineLimit(2)
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(label): \(value)")
+    }
+
     private var aboutContent: some View {
         VStack(spacing: 14) {
             SettingsCard(title: "Happybar") {
@@ -366,6 +393,43 @@ struct SettingsView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+            }
+
+            SettingsCard(title: "This Mac") {
+                deviceRow(label: "Device", value: deviceCheck.info.kind.rawValue)
+                Divider().opacity(0.35)
+                deviceRow(label: "Model", value: deviceCheck.info.modelIdentifier)
+                Divider().opacity(0.35)
+                deviceRow(label: "Chip", value: deviceCheck.info.chip)
+                Divider().opacity(0.35)
+                deviceRow(label: "Architecture", value: deviceCheck.info.architecture)
+                Divider().opacity(0.35)
+                deviceRow(label: "macOS", value: deviceCheck.info.osVersion)
+                Divider().opacity(0.35)
+                deviceRow(label: "Display", value: deviceCheck.info.displayDescription)
+
+                HStack(spacing: 10) {
+                    Button("Re-check") {
+                        deviceCheck.recheck()
+                        settings.performHaptic(.generic)
+                    }
+                    .buttonStyle(.bordered)
+
+                    Button("Copy Report") {
+                        let pasteboard = NSPasteboard.general
+                        pasteboard.clearContents()
+                        pasteboard.setString(deviceCheck.info.reportText, forType: .string)
+                        settings.performHaptic(.generic)
+                    }
+                    .buttonStyle(.bordered)
+
+                    Spacer()
+
+                    Text("Checked \(deviceCheck.checkedAt.formatted(date: .abbreviated, time: .shortened))")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.tertiary)
+                }
+                .padding(.top, 2)
             }
 
             SettingsCard(title: "Quick Actions") {

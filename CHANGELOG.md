@@ -47,6 +47,14 @@ All notable changes to Happybar are documented here. Versions are grouped by rel
     with a real first-frame thumbnail (QuickLook), play badge, size
     and date/time; tap to play, drag out, or Reveal/Copy Path.
     Recordings follow the Files side of the filter (All/Files)
+- Device check in Settings → About → "This Mac":
+  - Detects MacBook with notch vs MacBook without notch (incl. Intel-era
+    models) vs desktop/external-display Macs from the main screen's
+    safe-area inset and hardware model
+  - Shows model identifier, chip (Intel/Apple Silicon), architecture,
+    macOS version and display size; Re-check button and Copy Report
+  - Windows prototype shows an equivalent environment badge
+    (Windows/macOS, architecture, viewport, safe-area notch detection)
 - Smoke test checklist (`docs/SMOKE_TEST.md`)
 - Development plan for non-notch Macs (`docs/NOTCHLESS_MAC_PLAN.md`)
 - Core logic tests (`Tests/HappybarCoreTests`)
