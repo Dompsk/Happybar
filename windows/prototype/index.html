@@ -30,7 +30,7 @@ body.playing .strip .eq i:nth-child(2){animation-delay:.15s}
 body.playing .strip .eq i:nth-child(3){animation-delay:.3s}
 @keyframes eq{from{transform:scaleY(.4)}to{transform:scaleY(1)}}
 /* ---- expanded panel (flush above taskbar, right aligned) ---- */
-.panel{position:absolute;right:0;bottom:54px;width:min(800px,92vw);z-index:45;background:rgba(9,10,14,.96);border:1px solid rgba(255,255,255,.14);border-bottom:0;border-radius:26px 26px 0 0;box-shadow:0 -18px 60px rgba(0,0,0,.5);padding:20px 24px 18px;transform:translateY(24px);opacity:0;pointer-events:none;transition:transform .35s cubic-bezier(.32,.72,.24,1),opacity .25s}
+.panel{position:absolute;right:0;bottom:54px;width:min(800px,92vw);max-height:calc(100vh - 70px);overflow-y:auto;z-index:45;background:rgba(9,10,14,.96);border:1px solid rgba(255,255,255,.14);border-bottom:0;border-radius:26px 26px 0 0;box-shadow:0 -18px 60px rgba(0,0,0,.5);padding:20px 24px 18px;transform:translateY(24px);opacity:0;pointer-events:none;transition:transform .35s cubic-bezier(.32,.72,.24,1),opacity .25s}
 body.open .panel{transform:translateY(0);opacity:1;pointer-events:auto}
 .tabs{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .tab{font-size:13px;padding:7px 14px;border-radius:999px;background:rgba(255,255,255,.08);color:#cbd5e1;border:0;cursor:pointer;font:inherit}

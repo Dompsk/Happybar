@@ -65,9 +65,12 @@ public final class ShelfStore: ObservableObject {
     public func add(urls: [URL]) {
         for url in urls {
             let standardized = url.standardizedFileURL
-            // Remove any existing record pointing to the same resolved URL (MRU).
+            // Remove any existing record pointing to the same file (MRU).
+            // Unavailable records resolve to nil, so also match on the
+            // last known path or duplicates of missing files would pile up.
             records.removeAll { record in
                 resolvedURL(for: record)?.standardizedFileURL == standardized
+                    || record.lastKnownPath == standardized.path
             }
             let record = ShelfRecord(
                 bookmarkData: Self.makeBookmark(for: url),

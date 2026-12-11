@@ -136,6 +136,16 @@ final class UpdateChecker: ObservableObject {
                     let assetStatus = await assetAvailability(assetURL)
                     if assetStatus == .missing {
                         Logger(subsystem: "com.dompsk.happybar", category: "update").debug("Version \(version) announced but asset not published yet")
+                        // Don't keep the phantom version cached: init() would
+                        // otherwise resurrect it as an available update on
+                        // the next launch.
+                        defaults.removeObject(forKey: cachedVersionKey)
+                        defaults.removeObject(forKey: cachedURLKey)
+                        defaults.removeObject(forKey: cachedAssetKey)
+                        latestVersion = nil
+                        latestURL = nil
+                        latestAssetURL = nil
+                        isUpdateAvailable = false
                         if userInitiated {
                             showNotPublished(version: version)
                         }
