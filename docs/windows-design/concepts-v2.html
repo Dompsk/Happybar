@@ -1,0 +1,180 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#05070c;font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;color:#fff}
+.screen{width:1600px;height:900px;position:relative;overflow:hidden;background:radial-gradient(1100px 700px at 25% 20%,#27436e 0%,#141d33 45%,#0a0f1c)}
+.screen::after{content:"";position:absolute;inset:0;background:radial-gradient(800px 500px at 85% 85%,rgba(124,58,237,.35),transparent 60%)}
+.tag{position:absolute;left:26px;top:22px;z-index:50;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.18);padding:9px 16px;border-radius:999px;font-size:15px;font-weight:600;letter-spacing:.4px}
+.desk{position:absolute;left:26px;top:86px;z-index:2;display:flex;flex-direction:column;gap:22px;opacity:.75}
+.desk div{width:64px;text-align:center;font-size:11px;color:#dbe7ff}
+.desk i{display:block;width:40px;height:40px;margin:0 auto 5px;border-radius:9px;background:linear-gradient(145deg,#7dd3fc,#2563eb)}
+.taskbar{position:absolute;left:0;right:0;bottom:0;height:54px;z-index:40;background:rgba(16,20,30,.88);border-top:1px solid rgba(255,255,255,.10);display:flex;align-items:center;justify-content:center;gap:10px}
+.taskbar .ic{width:34px;height:34px;border-radius:8px;background:rgba(255,255,255,.10)}
+.taskbar .ic.b{background:linear-gradient(145deg,#38bdf8,#2563eb)}
+.taskbar .clock{position:absolute;right:22px;font-size:13px;color:#e5edff;text-align:right;line-height:1.35}
+.panel{position:absolute;z-index:20;background:rgba(9,10,14,.94);border:1px solid rgba(255,255,255,.14);box-shadow:0 30px 80px rgba(0,0,0,.55);color:#fff}
+.tabs{display:flex;gap:8px;align-items:center}
+.tab{font-size:13px;padding:7px 14px;border-radius:999px;background:rgba(255,255,255,.08);color:#cbd5e1}
+.tab.on{background:#2563eb;color:#fff}
+.battery{margin-left:auto;font-size:12px;background:rgba(255,255,255,.08);padding:6px 10px;border-radius:999px}
+.album{border-radius:14px;background:linear-gradient(140deg,#f59e0b,#ec4899 55%,#8b5cf6)}
+.ttl{font-size:17px;font-weight:650}
+.sub{font-size:13px;color:#9fb0c9;margin-top:3px}
+.bar{height:5px;border-radius:99px;background:rgba(255,255,255,.16);position:relative}
+.bar i{position:absolute;left:0;top:0;bottom:0;border-radius:99px;background:#fff}
+.ctrl{display:flex;align-items:center;gap:22px;font-size:19px}
+.ctrl .play{width:46px;height:46px;border-radius:50%;background:rgba(255,255,255,.14);display:flex;align-items:center;justify-content:center;font-size:17px}
+.row{display:flex;align-items:center;gap:12px;background:rgba(255,255,255,.06);border-radius:14px;padding:10px 12px}
+.row .fi{width:36px;height:36px;border-radius:9px;flex:none;background:linear-gradient(145deg,#38bdf8,#6366f1)}
+.row .fi.p{background:linear-gradient(145deg,#f472b6,#a855f7)}
+.row .fi.g{background:linear-gradient(145deg,#34d399,#059669)}
+.nm{font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mt{font-size:11.5px;color:#93a5c2;margin-top:2px}
+.chip{font-size:11px;padding:5px 9px;border-radius:999px;background:rgba(255,255,255,.10)}
+/* pixel section overrides */
+.px{font-family:"Courier New",ui-monospace,monospace}
+.px .panel{background:#12121f;border:3px solid #33335f;border-radius:0;box-shadow:8px 8px 0 rgba(0,0,0,.5)}
+.px .row{border:3px solid #2c2c54;border-radius:0;background:#1b1b33;box-shadow:inset -3px -3px 0 rgba(0,0,0,.35),inset 3px 3px 0 rgba(255,255,255,.08)}
+.px .fi{border-radius:0;border:3px solid rgba(0,0,0,.35)}
+.px .starwrap svg{image-rendering:pixelated;filter:drop-shadow(4px 4px 0 rgba(0,0,0,.55))}
+</style></head><body>
+
+<!-- A PIXEL STAR -->
+<section class="screen px">
+  <div class="tag">A · Pixel Star</div>
+  <div class="desk"><div><i></i>THIS PC</div><div><i></i>RECYCLE BIN</div><div><i></i>PROJECTS</div></div>
+  <div class="starwrap" style="position:absolute;right:16px;top:12px;z-index:50;width:68px;height:68px;display:flex;align-items:center;justify-content:center">
+    <span id="starSlot" style="transform:rotate(45deg);display:block"></span>
+    <span style="position:absolute;right:2px;bottom:2px;width:10px;height:10px;background:#fbbf24;border:2px solid #111"></span>
+  </div>
+  <div class="panel" style="right:16px;top:88px;width:308px;padding:16px">
+    <div style="font-size:14px;letter-spacing:3px;color:#b8f1cc;margin-bottom:10px">* HAPPYBAR *</div>
+    <div class="row"><div class="album" style="width:44px;height:44px;border-radius:0"></div><div style="flex:1"><div class="nm">Midnight Drive — LoFi Mix</div><div class="mt">YouTube · 2:14 / 5:20</div><div class="bar" style="margin-top:8px"><i style="width:42%"></i></div></div></div>
+    <div class="row" style="margin-top:10px"><div class="fi"></div><div><div class="nm">Files</div><div class="mt">Downloads · Captures · Recordings</div></div><span style="margin-left:auto;color:#8f8ff0">▸</span></div>
+    <div class="row" style="margin-top:10px"><div class="fi g"></div><div><div class="nm">Shelf</div><div class="mt">2 items stashed</div></div><span style="margin-left:auto;color:#8f8ff0">▸</span></div>
+    <div class="row" style="margin-top:10px"><div class="fi p"></div><div><div class="nm">Clipboard</div><div class="mt">20 max · pause available</div></div><span style="margin-left:auto;color:#8f8ff0">▸</span></div>
+    <div class="row" style="margin-top:10px"><div class="fi" style="background:#fbbf24"></div><div><div class="nm">Check for updates</div><div class="mt">GitHub VERSION</div></div><span style="margin-left:auto;color:#8f8ff0">⟳</span></div>
+  </div>
+  <div class="taskbar"><div class="ic b"></div><div class="ic"></div><div class="ic"></div><div class="ic"></div><div class="clock">11:15<br>11 Dec</div></div>
+</section>
+
+<!-- B EDGE RAIL -->
+<section class="screen">
+  <div class="tag">B · Edge Rail</div>
+  <div class="desk"><div><i></i>This PC</div><div><i></i>Recycle Bin</div><div><i></i>Projects</div></div>
+  <div class="panel" style="right:48px;top:12px;width:760px;border-radius:20px 0 0 20px;padding:20px 24px">
+    <div class="tabs"><span class="tab on">YouTube</span><span class="tab">Files</span><span class="tab">Shelf</span><span class="tab">Clipboard</span><span class="battery">▰ 84%</span></div>
+    <div style="display:flex;gap:18px;margin-top:20px;align-items:center">
+      <div class="album" style="width:84px;height:84px;flex:none"></div>
+      <div style="flex:1"><div class="ttl">Midnight Drive — LoFi Mix</div><div class="sub">Chill Beats · YouTube</div>
+      <div class="bar" style="margin-top:14px"><i style="width:42%"></i></div>
+      <div class="ctrl" style="margin-top:12px"><span>⏮</span><span class="play">▶</span><span>⏭</span></div></div>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:18px">
+      <div class="row"><div class="fi"></div><div><div class="nm">report.pdf</div><div class="mt">13.1 MB · 20:40</div></div></div>
+      <div class="row"><div class="fi p"></div><div><div class="nm">Screenshot 11.08.png</div><div class="mt">3.6 MB · 00:28</div></div></div>
+    </div>
+  </div>
+  <div style="position:absolute;right:0;top:12px;width:48px;height:194px;z-index:26;background:rgba(9,10,14,.94);border:1px solid rgba(255,255,255,.14);border-right:0;border-radius:14px 0 0 14px;display:flex;flex-direction:column;align-items:center;padding:8px 0;gap:6px">
+    <div style="width:38px;height:38px;border-radius:11px;background:#2563eb;display:flex;align-items:center;justify-content:center;font-size:16px">▶</div>
+    <div style="width:38px;height:38px;border-radius:11px;display:flex;align-items:center;justify-content:center;font-size:17px;color:#cbd5e1">🗂</div>
+    <div style="width:38px;height:38px;border-radius:11px;display:flex;align-items:center;justify-content:center;font-size:17px;color:#cbd5e1">📥</div>
+    <div style="width:38px;height:38px;border-radius:11px;display:flex;align-items:center;justify-content:center;font-size:17px;color:#cbd5e1">📋</div>
+    <div style="width:24px;height:1px;background:rgba(255,255,255,.16)"></div>
+    <div style="display:flex;gap:3px;align-items:flex-end;height:16px"><span style="width:3px;height:6px;background:#fff;border-radius:2px"></span><span style="width:3px;height:13px;background:#fff;border-radius:2px"></span><span style="width:3px;height:8px;background:#fff;border-radius:2px"></span></div>
+  </div>
+  <div class="taskbar"><div class="ic b"></div><div class="ic"></div><div class="ic"></div><div class="ic"></div><div class="clock">11:15<br>11 Dec</div></div>
+</section>
+
+<!-- C TOP FLOATING PILL -->
+<section class="screen">
+  <div class="tag">C · Top Floating Pill</div>
+  <div class="desk"><div><i></i>This PC</div><div><i></i>Recycle Bin</div><div><i></i>Projects</div></div>
+  <div class="panel" style="left:50%;transform:translateX(-50%);top:0;width:800px;border-radius:0 0 30px 30px;padding:20px 26px 24px">
+    <div class="tabs"><span class="tab on">YouTube</span><span class="tab">Files</span><span class="tab">Shelf</span><span class="tab">Clipboard</span><span class="tab">AirDrop</span><span class="battery">▰ 84%</span></div>
+    <div style="display:flex;gap:18px;margin-top:22px;align-items:center">
+      <div class="album" style="width:92px;height:92px;flex:none"></div>
+      <div style="flex:1"><div class="ttl">Midnight Drive — LoFi Mix</div><div class="sub">Chill Beats · YouTube</div>
+      <div class="bar" style="margin-top:16px"><i style="width:42%"></i></div>
+      <div style="display:flex;justify-content:space-between;font-size:11px;color:#93a5c2;margin-top:6px"><span>2:14</span><span>5:20</span></div>
+      <div class="ctrl" style="margin-top:10px"><span>⏮</span><span class="play">▶</span><span>⏭</span><span style="margin-left:auto" class="chip">Mini Player</span></div></div>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:20px">
+      <div class="row"><div class="fi"></div><div><div class="nm">report.pdf</div><div class="mt">13.1 MB · 20:40</div></div></div>
+      <div class="row"><div class="fi p"></div><div><div class="nm">design.fig</div><div class="mt">6.0 MB · 20:40</div></div></div>
+      <div class="row"><div class="fi g"></div><div><div class="nm">Screenshot.png</div><div class="mt">just now</div></div></div>
+    </div>
+  </div>
+  <div class="taskbar"><div class="ic b"></div><div class="ic"></div><div class="ic"></div><div class="ic"></div><div class="clock">11:15<br>11 Dec</div></div>
+</section>
+
+<!-- D TASKBAR PEEKING STRIP -->
+<section class="screen">
+  <div class="tag">D · Taskbar Peeking Strip</div>
+  <div class="desk"><div><i></i>This PC</div><div><i></i>Recycle Bin</div><div><i></i>Projects</div></div>
+  <div class="panel" style="right:0;bottom:54px;width:800px;border-radius:26px 26px 0 0;padding:22px 26px 18px">
+    <div class="tabs"><span class="tab on">YouTube</span><span class="tab">Files</span><span class="tab">Shelf</span><span class="tab">Clipboard</span><span class="battery">▰ 84%</span></div>
+    <div style="display:flex;gap:18px;margin-top:20px;align-items:center">
+      <div class="album" style="width:76px;height:76px;flex:none"></div>
+      <div style="flex:1"><div class="ttl">Midnight Drive — LoFi Mix</div><div class="bar" style="margin-top:14px"><i style="width:42%"></i></div>
+      <div class="ctrl" style="margin-top:12px"><span>⏮</span><span class="play">▶</span><span>⏭</span></div></div>
+      <div style="width:250px;display:flex;flex-direction:column;gap:8px">
+        <div class="row"><div class="fi"></div><div><div class="nm">report.pdf</div><div class="mt">13.1 MB · 20:40</div></div></div>
+        <div class="row"><div class="fi p"></div><div><div class="nm">Screenshot 11.08.png</div><div class="mt">just now</div></div></div>
+      </div>
+    </div>
+  </div>
+  <div class="taskbar"><div class="ic b"></div><div class="ic"></div><div class="ic"></div><div class="ic"></div><div class="clock">11:15<br>11 Dec</div></div>
+  <div style="position:absolute;right:108px;bottom:0;width:76px;height:74px;z-index:45">
+    <div style="position:absolute;left:50%;transform:translateX(-50%);top:0;width:38px;height:22px;background:rgba(43,54,78,.98);border:1px solid rgba(255,255,255,.28);border-bottom:0;border-radius:11px 11px 0 0;display:flex;align-items:center;justify-content:center"><span style="width:20px;height:4px;border-radius:99px;background:linear-gradient(90deg,#38bdf8,#a855f7)"></span></div>
+    <div style="position:absolute;left:0;right:0;bottom:0;height:54px;background:rgba(16,20,30,.96);border-left:1px solid rgba(255,255,255,.14);display:flex;align-items:center;justify-content:center;gap:7px">
+      <span style="width:15px;height:15px;border-radius:4px;background:linear-gradient(145deg,#f59e0b,#ec4899)"></span>
+      <span style="display:flex;gap:3px;align-items:flex-end;height:16px"><i style="width:3px;height:6px;background:#fff;border-radius:2px"></i><i style="width:3px;height:13px;background:#fff;border-radius:2px"></i><i style="width:3px;height:8px;background:#fff;border-radius:2px"></i></span>
+    </div>
+  </div>
+</section>
+
+<!-- E CORNER DASHBOARD -->
+<section class="screen">
+  <div class="tag">E · Corner Dashboard</div>
+  <div class="desk"><div><i></i>This PC</div><div><i></i>Recycle Bin</div><div><i></i>Projects</div></div>
+  <div class="panel" style="right:24px;bottom:78px;width:360px;border-radius:26px;padding:20px">
+    <div style="display:flex;gap:14px;align-items:center"><div class="album" style="width:58px;height:58px;flex:none"></div>
+      <div style="flex:1"><div class="ttl" style="font-size:15px">Midnight Drive</div><div class="sub">LoFi Mix · YouTube</div>
+      <div class="bar" style="margin-top:10px"><i style="width:42%"></i></div></div></div>
+    <div class="ctrl" style="margin-top:14px;justify-content:center"><span>⏮</span><span class="play">▶</span><span>⏭</span></div>
+    <div style="height:1px;background:rgba(255,255,255,.12);margin:16px 0"></div>
+    <div class="nm" style="font-size:12px;color:#cbd5e1;margin-bottom:8px">RECENT DOWNLOADS</div>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <div class="row"><div class="fi"></div><div><div class="nm">report.pdf</div><div class="mt">13.1 MB · 20:40</div></div></div>
+      <div class="row"><div class="fi g"></div><div><div class="nm">Recording 11.10.mov</div><div class="mt">32.6 MB · 11:10</div></div></div>
+      <div class="row"><div class="fi p"></div><div><div class="nm">Screenshot 00.28.png</div><div class="mt">3.6 MB · 00:28</div></div></div>
+    </div>
+  </div>
+  <div class="taskbar"><div class="ic b"></div><div class="ic"></div><div class="ic"></div><div class="ic"></div><div class="clock">11:15<br>11 Dec</div></div>
+</section>
+
+<script>
+const MAP=[
+".......PP.......",
+".D.....PP.....D.",
+"......PMMP......",
+"......MMMM......",
+"..PP.MMMMMM.PP..",
+".PPPMMMMMMMMPPP.",
+"..PPMMMMMMMMPP..",
+"....MMMKKMMM....",
+"....MMMMMMMM....",
+"..PPMMMMMMMMPP..",
+".PPPMMMMMMMMPPP.",
+"..PP.MMMMMM.PP..",
+"......MMMM......",
+"......PMMP......",
+".D.....PP.....D.",
+".......PP......."];
+const COLORS={P:"#9b9bf5",M:"#aef0c9",K:"#f4c8ec",D:"#8f8ff0"};
+let rects="";
+MAP.forEach((row,y)=>{ [...row].forEach((ch,x)=>{ if(COLORS[ch]) rects+=`<rect x="${x}" y="${y}" width="1" height="1" fill="${COLORS[ch]}"/>`; }); });
+document.getElementById("starSlot").innerHTML=`<svg width="58" height="58" viewBox="0 0 16 16" shape-rendering="crispEdges">${rects}</svg>`;
+</script>
+</body></html>
