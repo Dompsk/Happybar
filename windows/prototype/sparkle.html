@@ -17,32 +17,25 @@ body{font-family:"Segoe UI",-apple-system,Helvetica,Arial,sans-serif;color:#fff;
 .clock{position:absolute;right:20px;font-size:13px;color:#e5edff;text-align:right;line-height:1.35}
 /* ---- Sparkle-trail handle: sits entirely ABOVE the taskbar (never inside it) ---- */
 .starwrap{position:absolute;right:170px;bottom:54px;z-index:50;height:44px;display:flex;align-items:center;cursor:pointer}
-.starwrap .halo{position:absolute;left:-14px;top:50%;width:58px;height:58px;transform:translateY(-50%);border-radius:50%;background:radial-gradient(circle,rgba(196,181,253,.55),rgba(244,114,182,.20) 45%,transparent 70%);filter:blur(2px);opacity:.7;transition:all .45s cubic-bezier(.34,1.4,.64,1);pointer-events:none}
-.starwrap:hover .halo,body.open .starwrap .halo{opacity:1;transform:translateY(-50%) scale(1.35)}
-.starwrap svg.main{width:30px;height:30px;flex:none;transition:transform .5s cubic-bezier(.34,1.4,.64,1);filter:drop-shadow(0 0 10px rgba(196,181,253,.85)) drop-shadow(0 3px 10px rgba(0,0,0,.4))}
-.starwrap:hover svg.main,body.open .starwrap svg.main,body.pinned .starwrap svg.main{transform:rotate(45deg) scale(1.18)}
-.starwrap .tw{position:absolute;color:#e9d5ff;text-shadow:0 0 9px rgba(196,181,253,.95);pointer-events:none;animation:tw 1.7s ease-in-out infinite alternate;line-height:1}
-.starwrap .t1{left:-3px;top:-7px;font-size:13px}
-.starwrap .t2{left:27px;top:-10px;font-size:10px;animation-delay:.55s}
-.starwrap .t3{left:20px;bottom:-7px;font-size:12px;animation-delay:1.05s}
-@keyframes tw{from{opacity:.25;transform:scale(.65) rotate(0deg)}to{opacity:1;transform:scale(1.2) rotate(25deg)}}
-.starwrap .trails{position:relative;width:94px;height:34px;margin-left:1px}
-.starwrap .trails i{position:absolute;display:block;height:2px;border-radius:99px;background:linear-gradient(90deg,rgba(255,255,255,.95),rgba(255,255,255,0));transform-origin:left center;animation:shimmer 2.4s ease-in-out infinite alternate}
-.starwrap .trails i:nth-child(2){animation-delay:.3s}
-.starwrap .trails i:nth-child(3){animation-delay:.6s}
-.starwrap .trails i:nth-child(4){animation-delay:.9s}
-@keyframes shimmer{from{transform:scaleX(.82);opacity:.45}to{transform:scaleX(1);opacity:1}}
-.starwrap .pin{position:absolute;left:24px;top:-1px;width:8px;height:8px;border-radius:50%;background:#fbbf24;box-shadow:0 0 10px rgba(251,191,36,.9);opacity:0}
+.starwrap svg.main{width:34px;height:34px;flex:none;transition:transform .45s cubic-bezier(.34,1.3,.64,1)}
+.starwrap:hover svg.main,body.open .starwrap svg.main,body.pinned .starwrap svg.main{transform:rotate(45deg)}
+/* Reference composition: one long straight hairline running into the star,
+   a small star below-right of it, and a short tapered dash beyond it. */
+.starwrap .trails{position:relative;width:150px;height:2px;flex:none;margin-right:1px}
+.starwrap .trails i.main-line{position:absolute;left:0;top:0;width:150px;height:2px;background:#fff}
+.starwrap .dash{width:26px;height:3px;flex:none;margin-left:10px;background:#fff;clip-path:polygon(0 50%,10% 0,90% 0,100% 50%,90% 100%,10% 100%)}
+.starwrap .mini{position:absolute;right:20px;bottom:-13px;width:13px;height:13px}
+.starwrap .pin{position:absolute;left:146px;top:-1px;width:8px;height:8px;border-radius:50%;background:#fff;border:2px solid #111;opacity:0}
 body.pinned .starwrap .pin{opacity:1}
-.starwrap .mini{position:absolute;right:4px;top:12px;width:14px;height:14px;filter:drop-shadow(0 0 6px rgba(196,181,253,.8))}
+.starwrap .mini{filter:none}
 /* ---- Objects panel: emerges upward from the handle, above the taskbar ---- */
-.drawer{position:absolute;right:170px;bottom:106px;width:min(720px,92vw);max-height:calc(100vh - 130px);overflow-y:auto;z-index:45;background:linear-gradient(160deg,rgba(255,255,255,.98),rgba(242,240,251,.95));backdrop-filter:blur(22px) saturate(1.4);-webkit-backdrop-filter:blur(22px) saturate(1.4);border:1px solid rgba(124,58,237,.14);border-radius:24px;box-shadow:0 28px 80px rgba(76,29,149,.28),0 10px 34px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.9);padding:20px 22px;color:#111;opacity:0;transform:translateY(18px) scale(.97);transform-origin:bottom right;pointer-events:none;transition:transform .45s cubic-bezier(.34,1.3,.64,1),opacity .25s}
-.drawer::before{content:"";position:absolute;left:22px;right:22px;top:0;height:2px;border-radius:99px;background:linear-gradient(90deg,transparent,#a78bfa,#f472b6,#a78bfa,transparent)}
+.drawer{position:absolute;right:170px;bottom:106px;width:min(720px,92vw);max-height:calc(100vh - 130px);overflow-y:auto;z-index:45;background:linear-gradient(160deg,rgba(255,255,255,.98),rgba(242,240,251,.95));backdrop-filter:blur(22px) saturate(1.4);-webkit-backdrop-filter:blur(22px) saturate(1.4);border:1px solid rgba(124,58,237,.14);border-radius:24px;box-shadow:0 28px 80px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.9);padding:20px 22px;color:#111;opacity:0;transform:translateY(18px) scale(.97);transform-origin:bottom right;pointer-events:none;transition:transform .45s cubic-bezier(.34,1.3,.64,1),opacity .25s}
+.drawer::before{content:"";position:absolute;left:22px;right:22px;top:0;height:2px;background:#111}
 body.open .drawer{opacity:1;transform:translateY(0);pointer-events:auto}
 .drawer h2{font-size:13px;letter-spacing:3px;color:#111;margin-bottom:6px;font-weight:700}
 .obj{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:transparent;border:0;border-bottom:1px solid #e7e7ee;padding:12px 6px;color:#111;font:inherit;cursor:pointer;opacity:0;transform:translateY(10px);transition:opacity .3s,transform .4s cubic-bezier(.32,.72,.24,1)}
 body.open .obj{opacity:1;transform:translateY(0)}
-.obj:hover{background:linear-gradient(90deg,#f5f3ff,transparent);transform:translateX(4px)}
+.obj:hover{background:#f3f4f6;transform:translateX(4px)}
 .obj .ic{width:36px;height:36px;flex:none;border-radius:12px;box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 4px 12px rgba(0,0,0,.14)}
 .obj .nm{font-size:14px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .obj .mt{font-size:12px;color:#6b7280;margin-top:2px}
@@ -54,11 +47,11 @@ body.playing .eq i:nth-child(2){animation-delay:.15s}
 body.playing .eq i:nth-child(3){animation-delay:.3s}
 @keyframes eq{from{transform:scaleY(.4)}to{transform:scaleY(1)}}
 .playbar{height:5px;background:#e5e7eb;border-radius:99px;margin-top:10px;position:relative;cursor:pointer}
-.playbar i{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,#8b5cf6,#ec4899);border-radius:99px;width:42%}
+.playbar i{position:absolute;left:0;top:0;bottom:0;background:#111;border-radius:99px;width:42%}
 .toast{position:absolute;left:50%;bottom:76px;transform:translate(-50%,10px);background:#2f6fed;border:3px solid #111;color:#fff;padding:8px 16px;font-size:13px;font-weight:700;letter-spacing:1px;opacity:0;transition:.25s steps(3,end);z-index:60;pointer-events:none;box-shadow:5px 5px 0 rgba(0,0,0,.5)}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 #envBadge{position:absolute;left:16px;bottom:66px;z-index:40;background:rgba(9,10,20,.9);border:3px solid #33335f;padding:7px 12px;font-size:12px;color:#cbd5e1}
-@media (prefers-reduced-motion: reduce){ .starwrap svg,.drawer,.obj{transition:none} body.playing .eq i,.starwrap .tw,.starwrap .trails i{animation:none} }
+@media (prefers-reduced-motion: reduce){ .starwrap svg,.drawer,.obj{transition:none} body.playing .eq i{animation:none} }
 </style></head><body class="playing">
 <div class="screen">
   <div class="desk"><div><i></i>This PC</div><div><i></i>Recycle Bin</div><div><i></i>Projects</div></div>
@@ -66,21 +59,15 @@ body.playing .eq i:nth-child(3){animation-delay:.3s}
   <div id="envBadge">Detecting environment…</div>
 
   <div class="starwrap" id="starwrap" title="Happybar">
-    <span class="halo"></span>
-    <span class="tw t1">✦</span><span class="tw t2">✦</span><span class="tw t3">✦</span>
-    <svg class="main" viewBox="0 0 100 100" aria-label="Happybar sparkle"><defs><linearGradient id="sparkGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#ddd6fe"/><stop offset="1" stop-color="#f9a8d4"/></linearGradient></defs><path fill="url(#sparkGrad)" d="M50 2 L58 42 L98 50 L58 58 L50 98 L42 58 L2 50 L42 42 Z"/></svg>
-    <span class="trails">
-      <i style="top:6px;width:92px"></i>
-      <i style="top:14px;width:64px"></i>
-      <i style="top:22px;width:80px"></i>
-      <i style="top:29px;width:48px"></i>
-    </span>
-    <svg class="mini" viewBox="0 0 100 100"><path fill="#e9d5ff" d="M50 2 L58 42 L98 50 L58 58 L50 98 L42 58 L2 50 L42 42 Z"/></svg>
+    <span class="trails"><i class="main-line"></i></span>
+    <svg class="main" viewBox="0 0 100 100" aria-label="Happybar sparkle"><path fill="#fff" d="M50 2 L58 42 L98 50 L58 58 L50 98 L42 58 L2 50 L42 42 Z"/></svg>
+    <span class="dash"></span>
+    <svg class="mini" viewBox="0 0 100 100"><path fill="#fff" d="M50 2 L58 42 L98 50 L58 58 L50 98 L42 58 L2 50 L42 42 Z"/></svg>
     <span class="pin"></span>
   </div>
 
   <div class="drawer" id="drawer">
-    <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><span style="flex:1;height:1px;background:linear-gradient(90deg,transparent,#c4b5fd)"></span><span style="color:#8b5cf6;font-size:12px">✦</span><span style="font-size:13px;letter-spacing:3px;font-weight:700">HAPPYBAR</span><span style="color:#ec4899;font-size:12px">✦</span><span style="flex:1;height:1px;background:linear-gradient(90deg,#f9a8d4,transparent)"></span></div>
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><span style="flex:1;height:1px;background:#111;opacity:.25"></span><span style="color:#111;font-size:12px">✦</span><span style="font-size:13px;letter-spacing:3px;font-weight:700">HAPPYBAR</span><span style="color:#111;font-size:12px">✦</span><span style="flex:1;height:1px;background:#111;opacity:.25"></span></div>
     <button class="obj" style="transition-delay:0ms" id="objNow">
       <span class="ic" style="background:linear-gradient(135deg,#f59e0b,#ec4899)"></span>
       <span style="flex:1;min-width:0"><span class="nm">Midnight Drive — LoFi Mix</span><div class="mt">YouTube · <span id="tCur">2:14</span> / 5:20</div>
