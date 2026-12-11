@@ -56,6 +56,8 @@
                         <SymbolIcon Symbol="Next" />
                     </Button>
                     <HyperlinkButton Content="Open YouTube" NavigateUri="https://www.youtube.com/" />
+                    <Button x:Name="MiniPlayerButton" Content="Mini Player" Click="MiniPlayerButton_Click"
+                            AutomationProperties.Name="Open Mini Player" ToolTipService.ToolTip="Open Mini Player" />
                 </StackPanel>
                 <TextBlock x:Name="MediaStatus" Foreground="#FFB45309" TextWrapping="Wrap" MaxLines="2" />
             </StackPanel>

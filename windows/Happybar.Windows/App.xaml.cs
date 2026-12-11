@@ -1,3 +1,4 @@
+using Happybar.Windows.Services;
 using Microsoft.UI.Xaml;
 
 namespace Happybar.Windows;
@@ -6,6 +7,7 @@ public partial class App : Application
 {
     private SparkleHandleWindow? _handle;
     private PanelWindow? _panel;
+    private TrayIconService? _tray;
 
     public App()
     {
@@ -28,5 +30,26 @@ public partial class App : Application
         };
 
         _handle.ShowHandle();
+
+        // Tray icon: left-click toggles the panel, right-click menu has
+        // Toggle / Launch at login / Quit.
+        _tray = new TrayIconService();
+        _tray.Attach(_handle.Handle);
+        _tray.CommandSelected += command =>
+        {
+            switch (command)
+            {
+                case TrayIconService.CommandTogglePanel:
+                    _panel.Toggle();
+                    break;
+                case TrayIconService.CommandToggleStartup:
+                    StartupService.SetEnabled(!StartupService.IsEnabled);
+                    break;
+                case TrayIconService.CommandQuit:
+                    Exit();
+                    break;
+            }
+        };
+        _tray.Add();
     }
 }

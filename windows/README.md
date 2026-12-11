@@ -85,27 +85,39 @@ focus or click **×** to close it. Right-click the sparkle to quit Happybar.
   (cap 20, pause/clear) fed by WinRT `Clipboard.ContentChanged`.
 - `Services/ShelfService.cs` — JSON-persisted file shelf in `%LOCALAPPDATA%\Happybar`.
 - `Services/HotkeyService.cs` — `RegisterHotKey` + window subclass (WM_HOTKEY).
-- `Services/UpdateService.cs` — GitHub `VERSION` check (same source as macOS).
+- `Services/UpdateService.cs` — GitHub `VERSION` check + Windows zip download (same source as macOS).
+- `Services/TaskbarDetector.cs` — taskbar rect/edge/auto-hide + theme/accent detection (sparkle colours follow it).
+- `Services/TrayIconService.cs` — system-tray icon (`Shell_NotifyIcon`) with Toggle / Launch at login / Quit menu.
+- `Services/StartupService.cs` — launch-at-login via the per-user Run registry key.
+- `Services/ShareService.cs` — Windows share UI for files (Nearby Sharing shows up there when available).
+- `MiniPlayerWindow.xaml(.cs)` — WebView2 floating YouTube player (theatre-mode injection, same trick as macOS).
+- `publish-release.ps1` — portable publish + `Happybar-Windows-{version}.zip` asset for GitHub Releases.
 
 ## Feature mapping (macOS → Windows)
 
 | macOS | Windows |
 |---|---|
 | MediaRemote (`NowPlayingController`) | SMTC `GlobalSystemMediaTransportControlsSessionManager` |
-| YouTube Mini Player (WKWebView) | Open YouTube in the default browser and control it via Windows media controls |
+| YouTube Mini Player (WKWebView) | WebView2 floating Mini Player; playback also controllable via SMTC |
 | Downloads watcher | `FileSystemWatcher` on the Windows Downloads known folder |
 | Screenshots/Recordings watcher | `FileSystemWatcher` on Pictures\Screenshots (or the configured capture folder) |
 | Clipboard history | `Clipboard` change notifications (text-only, pause support) |
 | Shelf | drag-and-drop + JSON store in `%LOCALAPPDATA%\Happybar` |
 | Global hotkeys | `RegisterHotKey` (Alt+Space, Alt+1–4) |
-| AirDrop | Pending |
-| Launch at login | Pending |
-| Auto-update | GitHub version check only |
+| AirDrop | Windows share UI incl. Nearby Sharing when available (`ShareService`) |
+| Launch at login | Per-user Run registry key (`StartupService`; toggled from tray/handle menus) |
+| Auto-update | Version check + HEAD-verified zip download to `%TEMP%` (silent self-install still pending) |
 
 ## Status
 
 The Edge Rail iteration built and published on Windows 11 x64 (see
-STATUS.md). The Sparkle Toolbar redesign reuses that verified windowing,
-motion and service plumbing — it still needs its own compile pass and
-on-device verification (hover preview, pinning, toolbar/section
-transitions, multi-monitor/DPI) the next time it is built on Windows.
+STATUS.md). Since then the Sparkle Toolbar redesign landed, followed by
+tray icon, launch-at-login, theme-adaptive sparkle colours, WebView2
+Mini Player, file sharing, update download and the publish script — all
+implemented in code against the verified Edge Rail plumbing. Everything
+still needs its first compile pass and on-device verification (hover
+preview, pinning, toolbar/section transitions, tray menu, Mini Player
+playback, multi-monitor/DPI, taskbar on other edges) the next time it is
+built on Windows. The handle is anchored to the primary display's work
+area bottom-right, so it stays usable with top/side taskbars and under
+auto-hide, just not flush against those edges.

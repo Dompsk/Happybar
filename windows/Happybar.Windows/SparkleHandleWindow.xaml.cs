@@ -1,8 +1,10 @@
 using System;
+using Happybar.Windows.Services;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Windows.Graphics;
 using WinRT.Interop;
 
@@ -38,11 +40,24 @@ public sealed partial class SparkleHandleWindow : Window
 
     internal void Position()
     {
+        ApplyThemeColors();
         var bounds = EdgeWindowing.GetBottomBounds(
             Handle, EdgeWindowing.HandleWidth, EdgeWindowing.HandleHeight, EdgeWindowing.RightMargin);
         if (bounds.Equals(HandleBounds)) return;
         AppWindow.MoveAndResize(bounds);
         HandleBounds = bounds;
+    }
+
+    /// White line art on dark taskbars, black on light ones — follows the
+    /// Windows theme automatically (re-queried on every Position()).
+    private void ApplyThemeColors()
+    {
+        bool isDark = TaskbarDetector.GetInfo().IsDark;
+        var brush = new SolidColorBrush(isDark ? Microsoft.UI.Colors.White : Microsoft.UI.Colors.Black);
+        StarPath.Fill = brush;
+        MiniStar.Fill = brush;
+        TrailLine.Fill = brush;
+        DashLine.Fill = brush;
     }
 
     internal void ShowHandle()
@@ -73,6 +88,12 @@ public sealed partial class SparkleHandleWindow : Window
     }
 
     private void Quit_Click(object sender, RoutedEventArgs e) => Application.Current.Exit();
+
+    private void Startup_Click(object sender, RoutedEventArgs e) =>
+        StartupService.SetEnabled(!StartupService.IsEnabled);
+
+    private void ContextFlyout_Opening(object sender, RoutedEventArgs e) =>
+        StartupMenuItem.Text = StartupService.IsEnabled ? "✓ Launch at login" : "Launch at login";
 
     private void Root_DragOver(object sender, DragEventArgs e) => PanelWindow.AcceptFileDrop(e);
 

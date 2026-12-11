@@ -248,6 +248,7 @@ public sealed partial class PanelWindow : Window
             {
                 list.Children.Add(MakeRow(item.Name, $"{FormatSize(item.Size)} · {item.Modified:g}", item.FullPath,
                     MakeButton("Open", item.Name, () => OpenPath(item.FullPath)),
+                    MakeButton("Share", item.Name, () => { _ = ShareService.ShareFilesAsync(_hwnd, new[] { item.FullPath }); }),
                     MakeButton("Save to Shelf", item.Name, () => _shelf.Add(new[] { item.FullPath }))));
             }
         }
@@ -690,6 +691,22 @@ public sealed partial class PanelWindow : Window
         e.Handled = true;
     }
 
+    private MiniPlayerWindow? _miniPlayer;
+
+    private async void MiniPlayerButton_Click(object sender, RoutedEventArgs e)
+    {
+        // Pause SMTC playback so audio does not double up (same guard as macOS).
+        if (_media.IsPlaying) await _media.TogglePlayAsync();
+
+        string query = string.IsNullOrWhiteSpace(_media.Title)
+            ? ""
+            : Uri.EscapeDataString($"{_media.Title} {_media.Artist}".Trim());
+        var url = string.IsNullOrEmpty(query)
+            ? new Uri("https://www.youtube.com/")
+            : new Uri($"https://www.youtube.com/results?search_query={query}");
+        (_miniPlayer ??= new MiniPlayerWindow()).Open(url);
+    }
+
     private async void UpdateButton_Click(object sender, RoutedEventArgs e)
     {
         var original = (string)UpdateButton.Content;
@@ -697,10 +714,30 @@ public sealed partial class PanelWindow : Window
         UpdateButton.Content = "Checking…";
         try
         {
-            var latest = await new UpdateService().GetLatestVersionAsync();
-            UpdateButton.Content = latest != null && UpdateService.IsNewer(latest, UpdateService.CurrentVersion)
-                ? $"Update v{latest} available"
-                : "Up to date";
+            var service = new UpdateService();
+            var latest = await service.GetLatestVersionAsync();
+            if (latest == null || !UpdateService.IsNewer(latest, UpdateService.CurrentVersion))
+            {
+                UpdateButton.Content = "Up to date";
+            }
+            else if (!await service.AssetExistsAsync(latest))
+            {
+                UpdateButton.Content = $"Coming soon v{latest}";
+            }
+            else
+            {
+                UpdateButton.Content = "Downloading…";
+                string? path = await service.DownloadZipAsync(latest);
+                if (path != null)
+                {
+                    UpdateButton.Content = $"v{latest} downloaded";
+                    try { Process.Start("explorer.exe", $"/select,\"{path}\""); } catch { /* user can find it in %TEMP% */ }
+                }
+                else
+                {
+                    UpdateButton.Content = "Download failed — retry";
+                }
+            }
         }
         catch
         {
