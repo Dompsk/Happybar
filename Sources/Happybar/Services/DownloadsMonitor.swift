@@ -17,8 +17,17 @@ final class DownloadsMonitor: ObservableObject {
     private var watcherSource: DispatchSourceFileSystemObject?
     private var debounceTask: Task<Void, Never>?
     private var fallbackTimer: Timer?
+    private var started = false
 
-    private init() {
+    private init() {}
+
+    /// Lazily start scanning/watching. Called when the Files tab first
+    /// appears, NOT at app launch: touching the Downloads folder at launch
+    /// triggers a macOS TCC permission prompt on every update (the binary
+    /// signature changes per build), even if the user never opens Files.
+    func startIfNeeded() {
+        guard !started else { return }
+        started = true
         refresh()
         startWatchingDownloads()
         // Lightweight fallback check every 30s with generous tolerance in case of edge-case FS events
@@ -76,6 +85,9 @@ final class DownloadsMonitor: ObservableObject {
                     self.recentFiles = fls
                 }
                 self.lastError = error
+                // Persisted so the collapsed notch badge can show the count
+                // without starting this monitor (and its TCC-gated scan) at launch.
+                UserDefaults.standard.set(imgs.count + fls.count, forKey: "downloadsBadgeCount")
             }
         }
     }

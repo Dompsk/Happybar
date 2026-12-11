@@ -106,6 +106,7 @@ struct DownloadsView: View {
             }
             .frame(maxHeight: .infinity, alignment: .topLeading)
         }
+        .onAppear { monitor.startIfNeeded() }
     }
 
     // MARK: - Search & filters (full width)

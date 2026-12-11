@@ -18,6 +18,7 @@ final class AppState: ObservableObject {
         if !isExpanded {
             if haptic { SettingsManager.shared.performHaptic(.alignment) }
             isExpanded = true
+            NowPlayingController.shared.refreshIfStale()
         }
     }
 

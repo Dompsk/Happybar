@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Happybar for Windows — Sparkle Trail (above-taskbar variant)</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:"Segoe UI",-apple-system,Helvetica,Arial,sans-serif;color:#fff;overflow:hidden}
+.screen{position:fixed;inset:0;background:radial-gradient(1100px 700px at 25% 20%,#27436e,#141d33 45%,#0a0f1c)}
+.desk{position:absolute;left:26px;top:34px;display:flex;flex-direction:column;gap:22px;opacity:.8}
+.desk div{width:70px;text-align:center;font-size:12px;color:#dbe7ff}
+.desk i{display:block;width:42px;height:42px;margin:0 auto 6px;border-radius:10px;background:linear-gradient(145deg,#7dd3fc,#2563eb)}
+.hint{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);text-align:center;color:rgba(255,255,255,.85);pointer-events:none;max-width:680px}
+.hint h1{font-size:32px;font-weight:650;letter-spacing:.5px}
+.hint p{margin-top:10px;font-size:15px;color:rgba(255,255,255,.55);line-height:1.6}
+.taskbar{position:absolute;left:0;right:0;bottom:0;height:54px;background:rgba(13,15,34,.92);border-top:3px solid #2c2c54;display:flex;align-items:center;justify-content:center;gap:10px;z-index:30}
+.taskbar .ic{width:34px;height:34px;background:#23254d;border:3px solid #3d3f7a}
+.taskbar .ic.b{background:#2f6fed;border-color:#5b8cff}
+.clock{position:absolute;right:20px;font-size:13px;color:#e5edff;text-align:right;line-height:1.35}
+/* ---- Sparkle-trail handle: sits entirely ABOVE the taskbar (never inside it) ---- */
+.starwrap{position:absolute;right:24px;bottom:54px;z-index:50;height:44px;display:flex;align-items:center;cursor:pointer}
+.starwrap svg.main{width:34px;height:34px;flex:none;transition:transform .45s cubic-bezier(.34,1.3,.64,1)}
+.starwrap:hover svg.main,body.open .starwrap svg.main,body.pinned .starwrap svg.main{transform:rotate(45deg)}
+/* Reference composition: one long straight hairline running into the star,
+   a small star below-right of it, and a short tapered dash beyond it. */
+.starwrap .trails{position:relative;width:150px;height:2px;flex:none;margin-right:1px}
+.starwrap .trails i.main-line{position:absolute;left:0;top:0;width:150px;height:2px;background:#fff}
+.starwrap .dash{width:26px;height:3px;flex:none;margin-left:10px;background:#fff;clip-path:polygon(0 50%,10% 0,90% 0,100% 50%,90% 100%,10% 100%)}
+.starwrap .mini{position:absolute;right:20px;bottom:-13px;width:13px;height:13px}
+.starwrap .pin{position:absolute;left:146px;top:-1px;width:8px;height:8px;border-radius:50%;background:#fff;border:2px solid #111;opacity:0}
+body.pinned .starwrap .pin{opacity:1}
+.starwrap .mini{filter:none}
+/* ---- Objects panel: emerges upward from the handle, above the taskbar ---- */
+.drawer{position:absolute;right:24px;bottom:106px;width:min(720px,92vw);max-height:calc(100vh - 130px);overflow-y:auto;z-index:45;background:linear-gradient(160deg,rgba(255,255,255,.98),rgba(242,240,251,.95));backdrop-filter:blur(22px) saturate(1.4);-webkit-backdrop-filter:blur(22px) saturate(1.4);border:1px solid rgba(124,58,237,.14);border-radius:24px;box-shadow:0 28px 80px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.9);padding:20px 22px;color:#111;opacity:0;transform:translateY(18px) scale(.97);transform-origin:bottom right;pointer-events:none;transition:transform .45s cubic-bezier(.34,1.3,.64,1),opacity .25s}
+.drawer::before{content:"";position:absolute;left:22px;right:22px;top:0;height:2px;background:#111}
+body.open .drawer{opacity:1;transform:translateY(0);pointer-events:auto}
+.drawer h2{font-size:13px;letter-spacing:3px;color:#111;margin-bottom:6px;font-weight:700}
+.obj{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:transparent;border:0;border-bottom:1px solid #e7e7ee;padding:12px 6px;color:#111;font:inherit;cursor:pointer;opacity:0;transform:translateY(10px);transition:opacity .3s,transform .4s cubic-bezier(.32,.72,.24,1)}
+body.open .obj{opacity:1;transform:translateY(0)}
+.obj:hover{background:#f3f4f6;transform:translateX(4px)}
+.obj .ic{width:36px;height:36px;flex:none;border-radius:12px;box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 4px 12px rgba(0,0,0,.14)}
+.obj .nm{font-size:14px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.obj .mt{font-size:12px;color:#6b7280;margin-top:2px}
+.obj .chev{margin-left:auto;color:#9ca3af}
+.eq{display:flex;gap:3px;align-items:flex-end;height:16px}
+.eq i{width:3px;background:#111}
+body.playing .eq i{animation:eq .6s steps(2) infinite alternate}
+body.playing .eq i:nth-child(2){animation-delay:.15s}
+body.playing .eq i:nth-child(3){animation-delay:.3s}
+@keyframes eq{from{transform:scaleY(.4)}to{transform:scaleY(1)}}
+.playbar{height:5px;background:#e5e7eb;border-radius:99px;margin-top:10px;position:relative;cursor:pointer}
+.playbar i{position:absolute;left:0;top:0;bottom:0;background:#111;border-radius:99px;width:42%}
+.toast{position:absolute;left:50%;bottom:76px;transform:translate(-50%,10px);background:#2f6fed;border:3px solid #111;color:#fff;padding:8px 16px;font-size:13px;font-weight:700;letter-spacing:1px;opacity:0;transition:.25s steps(3,end);z-index:60;pointer-events:none;box-shadow:5px 5px 0 rgba(0,0,0,.5)}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+#envBadge{position:absolute;left:16px;bottom:66px;z-index:40;background:rgba(9,10,20,.9);border:3px solid #33335f;padding:7px 12px;font-size:12px;color:#cbd5e1}
+@media (prefers-reduced-motion: reduce){ .starwrap svg,.drawer,.obj{transition:none} body.playing .eq i{animation:none} }
+</style></head><body class="playing">
+<div class="screen">
+  <div class="desk"><div><i></i>This PC</div><div><i></i>Recycle Bin</div><div><i></i>Projects</div></div>
+  <div class="hint"><h1>Happybar — Sparkle Trail</h1><p>Hover the sparkle resting above the taskbar — it turns 45° and the panel rises above the bar. Click to pin · Esc closes · Alt+Space toggles. Nothing ever enters the taskbar itself.</p></div>
+  <div id="envBadge">Detecting environment…</div>
+
+  <div class="starwrap" id="starwrap" title="Happybar">
+    <span class="trails"><i class="main-line"></i></span>
+    <svg class="main" viewBox="0 0 100 100" aria-label="Happybar sparkle"><path fill="#fff" d="M50 2 L58 42 L98 50 L58 58 L50 98 L42 58 L2 50 L42 42 Z"/></svg>
+    <span class="dash"></span>
+    <svg class="mini" viewBox="0 0 100 100"><path fill="#fff" d="M50 2 L58 42 L98 50 L58 58 L50 98 L42 58 L2 50 L42 42 Z"/></svg>
+    <span class="pin"></span>
+  </div>
+
+  <div class="drawer" id="drawer">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><span style="flex:1;height:1px;background:#111;opacity:.25"></span><span style="color:#111;font-size:12px">✦</span><span style="font-size:13px;letter-spacing:3px;font-weight:700">HAPPYBAR</span><span style="color:#111;font-size:12px">✦</span><span style="flex:1;height:1px;background:#111;opacity:.25"></span></div>
+    <button class="obj" style="transition-delay:0ms" id="objNow">
+      <span class="ic" style="background:linear-gradient(135deg,#f59e0b,#ec4899)"></span>
+      <span style="flex:1;min-width:0"><span class="nm">Midnight Drive — LoFi Mix</span><div class="mt">YouTube · <span id="tCur">2:14</span> / 5:20</div>
+      <div class="playbar" id="prog"><i id="progFill"></i></div></span>
+      <span class="eq"><i style="height:6px"></i><i style="height:13px"></i><i style="height:8px"></i></span>
+    </button>
+    <button class="obj" style="transition-delay:60ms" data-toast="Files: Downloads + Pictures\\Screenshots + Videos\\Captures (auto-detected)">
+      <span class="ic" style="background:#38bdf8"></span>
+      <span><span class="nm">Files</span><div class="mt">Downloads · Captures · Recordings</div></span><span class="chev">▸</span>
+    </button>
+    <button class="obj" style="transition-delay:120ms" data-toast="Shelf: drop files on the star or panel to stash them">
+      <span class="ic" style="background:#34d399"></span>
+      <span><span class="nm">Shelf</span><div class="mt">2 items stashed</div></span><span class="chev">▸</span>
+    </button>
+    <button class="obj" style="transition-delay:180ms" data-toast="Clipboard: click an entry in the real app to copy it again">
+      <span class="ic" style="background:#a855f7"></span>
+      <span><span class="nm">Clipboard</span><div class="mt">20 max · paused tracking available</div></span><span class="chev">▸</span>
+    </button>
+    <button class="obj" style="transition-delay:240ms" id="objUpdate">
+      <span class="ic" style="background:#fbbf24"></span>
+      <span><span class="nm">Check for updates</span><div class="mt" id="updateMeta">GitHub VERSION · same source as macOS</div></span><span class="chev">⟳</span>
+    </button>
+  </div>
+
+  <div class="taskbar"><div class="ic b"></div><div class="ic"></div><div class="ic"></div><div class="ic"></div><div class="clock">11:15<br>11 Dec</div></div>
+  <div class="toast" id="toast">Copied</div>
+</div>
+<script>
+const body=document.body, star=document.getElementById("starwrap"), drawer=document.getElementById("drawer"), toast=document.getElementById("toast");
+let pinned=false, collapseTimer=null, toastTimer=null;
+function showToast(msg,ms=2200){ toast.textContent=msg; toast.classList.add("show"); clearTimeout(toastTimer); toastTimer=setTimeout(()=>toast.classList.remove("show"),ms); }
+function openDrawer(pin=false){ body.classList.add("open"); body.classList.toggle("pinned",pin); }
+function closeDrawer(){ body.classList.remove("open","pinned"); pinned=false; }
+function scheduleCollapse(){ clearTimeout(collapseTimer); collapseTimer=setTimeout(()=>{ if(!pinned) body.classList.remove("open"); },280); }
+function cancelCollapse(){ clearTimeout(collapseTimer); }
+star.addEventListener("mouseenter",()=>{ cancelCollapse(); if(!pinned) openDrawer(false); });
+star.addEventListener("click",()=>{ pinned=!pinned; if(pinned) openDrawer(true); else closeDrawer(); });
+star.addEventListener("mouseleave",scheduleCollapse);
+drawer.addEventListener("mouseenter",cancelCollapse);
+drawer.addEventListener("mouseleave",scheduleCollapse);
+star.addEventListener("contextmenu",e=>{ e.preventDefault(); showToast("Happybar — right-click star to quit (real app)"); });
+document.addEventListener("keydown",e=>{
+  if(e.key==="Escape"){ closeDrawer(); return; }
+  if(e.altKey && e.key===" "){ e.preventDefault(); pinned=!pinned; pinned?openDrawer(true):closeDrawer(); }
+});
+// Simulated media progress
+let playing=true,pos=134,dur=320,timer=null;
+const fill=document.getElementById("progFill"),tCur=document.getElementById("tCur");
+const fmt=s=>Math.floor(s/60)+":"+String(Math.floor(s%60)).padStart(2,"0");
+function setPlaying(p){ playing=p; body.classList.toggle("playing",p); clearInterval(timer); if(p) timer=setInterval(()=>{ pos=Math.min(dur,pos+1); fill.style.width=(pos/dur*100)+"%"; tCur.textContent=fmt(pos); },1000); }
+document.getElementById("objNow").addEventListener("click",()=>{ setPlaying(!playing); showToast(playing?"Playing":"Paused"); });
+document.getElementById("prog").addEventListener("click",e=>{ e.stopPropagation(); const r=e.currentTarget.getBoundingClientRect(); pos=Math.round((e.clientX-r.left)/r.width*dur); fill.style.width=(pos/dur*100)+"%"; tCur.textContent=fmt(pos); });
+document.querySelectorAll("[data-toast]").forEach(b=>b.addEventListener("click",()=>showToast(b.dataset.toast,2600)));
+// Updates check (same GitHub VERSION source as the macOS app)
+const PROTO_VERSION="0.2.0";
+function isNewer(cand,cur){ const p=v=>v.split(".").map(x=>parseInt(x,10)||0); const a=p(cand),b=p(cur); for(let i=0;i<Math.max(a.length,b.length);i++){ const d=(a[i]||0)-(b[i]||0); if(d) return d>0; } return false; }
+document.getElementById("objUpdate").addEventListener("click",async()=>{
+  const meta=document.getElementById("updateMeta"); meta.textContent="Checking GitHub…";
+  try{
+    const ctl=new AbortController(); const t=setTimeout(()=>ctl.abort(),8000);
+    const r=await fetch("https://raw.githubusercontent.com/Dompsk/Happybar/main/VERSION",{cache:"no-store",signal:ctl.signal}); clearTimeout(t);
+    if(!r.ok) throw new Error("HTTP "+r.status);
+    const latest=(await r.text()).trim().replace(/^v/i,"");
+    if(isNewer(latest,PROTO_VERSION)){ meta.textContent="Update v"+latest+" available"; showToast("Update available: v"+latest+" (Windows build in development)",4000); setTimeout(()=>window.open("https://github.com/Dompsk/Happybar/releases/tag/v"+latest,"_blank"),700); }
+    else { meta.textContent="Up to date ("+PROTO_VERSION+")"; showToast("You're up to date (prototype "+PROTO_VERSION+")",3000); }
+  }catch(e){ meta.textContent="Check failed — tap to retry"; showToast("Couldn't check for updates — retry",3200); }
+});
+// Environment badge
+(async()=>{
+  const ua=navigator.userAgent||"";
+  let platform=/Windows/.test(ua)?"Windows":/Macintosh|Mac OS X/.test(ua)?"macOS":"Other"; let arch="?";
+  try{ const h=await navigator.userAgentData?.getHighEntropyValues(["architecture","platform"]); if(h?.architecture) arch=h.architecture; if(h?.platform) platform=h.platform; }catch(e){}
+  if(arch==="?" && /arm|aarch/i.test(ua)) arch="arm64";
+  if(arch==="?" && /x86_64|WOW64|Win64/i.test(ua)) arch="x86_64";
+  let chip=arch;
+  try{ const gl=document.createElement("canvas").getContext("webgl2")||document.createElement("canvas").getContext("webgl");
+    const dbg=gl?.getExtension("WEBGL_debug_renderer_info"); const renderer=dbg?String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)):"";
+    if(/Apple/.test(renderer)) chip="Apple Silicon"; else if(/Intel|Iris|UHD|HD Graphics/i.test(renderer)) chip="Intel";
+    else if(platform==="macOS") chip="macOS (chip unknown in browser)"; }catch(e){ if(platform==="macOS") chip="macOS (chip unknown in browser)"; }
+  const probe=document.createElement("div"); probe.style.cssText="position:absolute;visibility:hidden;padding-top:env(safe-area-inset-top,0px)"; document.body.appendChild(probe);
+  const safeTop=parseFloat(getComputedStyle(probe).paddingTop)||0; probe.remove();
+  const kind=platform==="Windows"?"Windows":safeTop>0?"MacBook (notch)":"Mac (no viewport notch)";
+  document.getElementById("envBadge").textContent="Environment: "+kind+" · "+chip+" · "+platform+" · "+innerWidth+"×"+innerHeight+" · safe-area top "+safeTop+"px";
+})();
+// Deep link for screenshots/recordings: ?open
+if(new URLSearchParams(location.search).has("open")){ pinned=true; openDrawer(true); }
+setPlaying(true);
+</script>
+</body></html>

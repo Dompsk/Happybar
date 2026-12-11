@@ -11,7 +11,7 @@ final class HoverHolder: ObservableObject {
 }
 
 struct ContentView: View {
-    @StateObject private var monitor = DownloadsMonitor.shared
+    @AppStorage("downloadsBadgeCount") private var downloadsBadgeCount: Int = 0
     @StateObject private var appState = AppState.shared
     @StateObject private var hover = HoverHolder()
     @StateObject private var coordinator = TabCoordinator.shared
@@ -216,7 +216,7 @@ struct ContentView: View {
                             .font(.system(size: 12))
                             .foregroundStyle(.blue)
                         Spacer()
-                        Text("\(monitor.recentImages.count + monitor.recentFiles.count)")
+                        Text("\(downloadsBadgeCount)")
                             .font(.system(size: 11, weight: .semibold, design: .rounded))
                             .foregroundStyle(.white.opacity(0.85))
                             .contentTransition(.numericText())
