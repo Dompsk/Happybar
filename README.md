@@ -46,6 +46,49 @@ open /Applications/Happybar.app
 
 ---
 
+## Windows (in development)
+
+Happybar for Windows is a separate native WinUI 3 app (the macOS build above cannot run on Windows). It is still in development: the interactive prototype works today, and the real app builds from source on a Windows machine.
+
+### Try the prototype (any OS, incl. macOS)
+
+No build needed — just open the prototype page in a browser:
+
+```bash
+git clone https://github.com/dompsk/Happybar.git
+cd Happybar
+# Option A: open the file directly
+open windows/prototype/index.html        # macOS
+# Option B: serve locally (enables clipboard copy in the prototype)
+python3 -m http.server 8123 --directory windows/prototype
+# then visit http://localhost:8123/
+```
+
+Click the small tab peeking out of the bottom-right of the taskbar to expand the panel; tabs (YouTube / Files / Shelf / Clipboard), media controls and `Esc` to close all work. Direct links: `?open`, `?open&pane=files`, `?open&pane=shelf`, `?open&pane=clipboard`. A recorded demo is at `windows/prototype/demo.mp4`.
+
+### Build & run the real app (Windows machine required)
+
+Prerequisites:
+
+- Windows 10 build 19041+ or Windows 11
+- Visual Studio 2022 with the **Universal Windows Platform development** and **Windows App SDK** workloads
+- .NET 8 SDK
+
+Then, in PowerShell:
+
+```powershell
+git clone https://github.com/dompsk/Happybar.git
+cd Happybar\windows\Happybar.Windows
+dotnet restore
+dotnet build -c Release
+```
+
+Or open `Happybar.Windows.csproj` in Visual Studio and press **F5** to debug. The app shows a small strip at the bottom-right of the taskbar (left of the clock), coloured to blend with your taskbar theme; click it to expand the panel above the taskbar.
+
+> **Note:** The Windows app has not had its first compile pass yet (it was scaffolded on macOS, where WinUI cannot build), so expect a few small fix-ups on the first build. See `windows/README.md` for the architecture, macOS→Windows API mapping and milestones.
+
+---
+
 ## Usage & Keyboard Shortcuts
 
 - **Hover** your cursor over the top notch (or click it) to expand.
