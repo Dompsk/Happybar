@@ -104,9 +104,6 @@ body.open .section{opacity:1;transform:translateY(0) scale(1);pointer-events:aut
 
     <div class="pane" id="pane-files">
       <div class="search"><span style="color:#9ca3af">⌕</span><input id="fileSearch" placeholder="Search downloads, screenshots, recordings…"></div>
-      <div style="display:flex;gap:8px;margin-top:10px" id="fileChips">
-        <button class="chip on" data-filter="all">All</button><button class="chip" data-filter="downloads">Downloads</button><button class="chip" data-filter="screenshots">Screenshots</button><button class="chip" data-filter="recordings">Recordings</button>
-      </div>
       <div class="filesbody" id="filesList">
         <div class="filescol" id="colDownloads">
           <div class="sect">RECENT DOWNLOADS</div>
@@ -214,21 +211,13 @@ playBtn.addEventListener("click",()=>setPlaying(!playing)); setPlaying(true);
 document.getElementById("next").addEventListener("click",()=>{pos=0;fill.style.width="0%";tCur.textContent="0:00 / 5:20";});
 document.getElementById("prev").addEventListener("click",()=>{pos=0;fill.style.width="0%";tCur.textContent="0:00 / 5:20";});
 document.getElementById("prog").addEventListener("click",e=>{ const r=e.currentTarget.getBoundingClientRect(); pos=Math.round((e.clientX-r.left)/r.width*dur); fill.style.width=(pos/dur*100)+"%"; tCur.textContent=fmt(pos)+" / 5:20"; });
-// Files search + filter
-let fileFilter="all";
+// Files search (no filter chips anymore: everything is on one combined page)
 function applyFileFilter(){
   const q=(document.getElementById("fileSearch").value||"").toLowerCase(); let any=false;
-  document.querySelectorAll(".fitem").forEach(it=>{ const show=(fileFilter==="all"||it.dataset.group===fileFilter)&&it.dataset.name.includes(q); it.style.display=show?"":"none"; if(show)any=true; });
-  document.getElementById("colDownloads").style.display=(fileFilter==="all"||fileFilter==="downloads")?"":"none";
-  document.getElementById("colCaptures").style.display=(fileFilter==="all"||fileFilter==="screenshots"||fileFilter==="recordings")?"":"none";
-  document.getElementById("secScreenshots").style.display=(fileFilter==="all"||fileFilter==="screenshots")?"":"none";
-  document.getElementById("secRecordings").style.display=(fileFilter==="all"||fileFilter==="recordings")?"":"none";
+  document.querySelectorAll(".fitem").forEach(it=>{ const show=it.dataset.name.includes(q); it.style.display=show?"":"none"; if(show)any=true; });
   document.getElementById("filesEmpty").style.display=any?"none":"";
 }
 document.getElementById("fileSearch").addEventListener("input",applyFileFilter);
-document.querySelectorAll("#fileChips .chip").forEach(c=>c.addEventListener("click",()=>{
-  document.querySelectorAll("#fileChips .chip").forEach(x=>x.classList.remove("on")); c.classList.add("on"); fileFilter=c.dataset.filter; applyFileFilter();
-}));
 document.querySelectorAll(".fitem").forEach(it=>it.addEventListener("click",()=>showToast(it.dataset.name+" — open/drag in the real app")));
 // Shelf (simulated add)
 const shelfSamples=[["report-final.pdf","6.0 MB · just added"],["Recording 11.10.mov","32.6 MB · just added"],["Screenshot 00.28.png","3.6 MB · just added"]];
