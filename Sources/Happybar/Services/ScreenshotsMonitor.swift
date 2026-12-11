@@ -8,6 +8,7 @@ final class ScreenshotsMonitor: ObservableObject {
     static let shared = ScreenshotsMonitor()
 
     @Published var recentScreenshots: [DownloadItem] = []
+    @Published var recentRecordings: [DownloadItem] = []
     @Published var lastError: String? = nil
 
     private var folderDescriptor: Int32 = -1
@@ -82,39 +83,44 @@ final class ScreenshotsMonitor: ObservableObject {
         }
         let folder = Self.folderURL
         Task.detached(priority: .utility) {
-            let (items, error) = Self.scan(folder: folder)
+            let (items, recordings, error) = Self.scan(folder: folder)
             await MainActor.run {
                 if self.recentScreenshots != items {
                     self.recentScreenshots = items
+                }
+                if self.recentRecordings != recordings {
+                    self.recentRecordings = recordings
                 }
                 self.lastError = error
             }
         }
     }
 
-    private nonisolated static func scan(folder: URL) -> ([DownloadItem], String?) {
+    private nonisolated static func scan(folder: URL) -> ([DownloadItem], [DownloadItem], String?) {
         let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey, .isDirectoryKey]
         guard let contents = try? FileManager.default.contentsOfDirectory(
             at: folder,
             includingPropertiesForKeys: Array(keys),
             options: [.skipsHiddenFiles]
         ) else {
-            return ([], "Could not read screenshots folder.")
+            return ([], [], "Could not read screenshots folder.")
         }
 
         var items: [DownloadItem] = []
         items.reserveCapacity(min(contents.count, ScreenshotDetection.defaultLimit))
-        for url in contents where ScreenshotDetection.isScreenshot(url) {
+        for url in contents where ScreenshotDetection.isScreenshot(url) || ScreenshotDetection.isScreenRecording(url) {
             guard let values = try? url.resourceValues(forKeys: keys),
                   values.isDirectory != true else { continue }
             items.append(DownloadItem(
                 url: url,
                 name: url.lastPathComponent,
-                isImage: true,
+                isImage: ScreenshotDetection.isScreenshot(url),
                 modifiedDate: values.contentModificationDate ?? .distantPast,
                 size: Int64(values.fileSize ?? 0)
             ))
         }
-        return (ScreenshotDetection.latest(from: items), nil)
+        return (ScreenshotDetection.latest(from: items),
+                ScreenshotDetection.latestRecordings(from: items),
+                nil)
     }
 }

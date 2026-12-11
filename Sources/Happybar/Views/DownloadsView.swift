@@ -1,5 +1,6 @@
 import SwiftUI
 import HappybarCore
+import AppKit
 
 private final class DownloadsViewState: ObservableObject {
     @Published var searchText: String = ""
@@ -24,6 +25,15 @@ struct DownloadsView: View {
     private var filteredScreenshots: [DownloadItem] {
         guard state.filter.includesImages else { return [] }
         return screenshots.recentScreenshots.filter {
+            DownloadFiltering.matches($0, searchText: state.searchText)
+        }
+    }
+
+    /// Screen recordings are video files, so they follow the Files side of
+    /// the filter (shown for All/Files, hidden for Images) and the search text.
+    private var filteredRecordings: [DownloadItem] {
+        guard state.filter.includesFiles else { return [] }
+        return screenshots.recentRecordings.filter {
             DownloadFiltering.matches($0, searchText: state.searchText)
         }
     }
@@ -53,7 +63,7 @@ struct DownloadsView: View {
         }
     }
 
-    /// Right-pane empty title/subtitle. `filteredScreenshots` is also empty
+    /// Screenshots empty title/subtitle. `filteredScreenshots` is also empty
     /// when the Files filter hides screenshots entirely — that must not be
     /// reported as "No matches" while the header still shows a count.
     private var screenshotsEmptyTitle: String {
@@ -91,7 +101,7 @@ struct DownloadsView: View {
                 Divider()
                     .background(Color.white.opacity(0.1))
 
-                screenshotsPane
+                capturesPane
                     .frame(width: 252, alignment: .leading)
             }
             .frame(maxHeight: .infinity, alignment: .topLeading)
@@ -175,19 +185,19 @@ struct DownloadsView: View {
         }
     }
 
-    // MARK: - Right: Latest screenshots (⌘⇧3)
+    // MARK: - Right: Captures (latest screenshots ⌘⇧3 + screen recordings ⌘⇧5)
 
-    private var screenshotsPane: some View {
+    private var capturesPane: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Image(systemName: "camera.viewfinder")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.7))
-                Text("Screenshots")
+                Text("Captures")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.9))
                 Spacer()
-                Text("\(screenshots.recentScreenshots.count)")
+                Text("\(filteredScreenshots.count + filteredRecordings.count)")
                     .font(.system(size: 11))
                     .foregroundStyle(.gray)
             }
@@ -198,63 +208,163 @@ struct DownloadsView: View {
                     .foregroundStyle(.orange)
             }
 
-            if filteredScreenshots.isEmpty {
-                VStack(spacing: 6) {
-                    Image(systemName: "camera.viewfinder")
-                        .font(.system(size: 24))
-                        .foregroundStyle(.white.opacity(0.35))
-                    Text(screenshotsEmptyTitle)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.6))
-                    if let subtitle = screenshotsEmptySubtitle {
-                        Text(subtitle)
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(.white.opacity(0.45))
-                            .multilineTextAlignment(.center)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    // Recordings first (they are usually the newest captures):
+                    // always shown for Files (they are the Files-side content
+                    // here); for All only when there is at least one.
+                    if state.filter == .files || !filteredRecordings.isEmpty {
+                        recordingsSection
                     }
+
+                    screenshotsSection
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .accessibilityLabel(screenshotsEmptySubtitle.map { "\(screenshotsEmptyTitle). \($0)" } ?? screenshotsEmptyTitle)
-            } else {
-                ScrollView {
-                    LazyVGrid(
-                        columns: [
-                            GridItem(.flexible(), spacing: 10),
-                            GridItem(.flexible(), spacing: 10),
-                            GridItem(.flexible(), spacing: 10)
-                        ],
-                        spacing: 10
-                    ) {
-                        ForEach(filteredScreenshots) { item in
-                            VStack(spacing: 4) {
-                                FileThumbnail(item: item, size: 64)
-                                Text(item.name)
-                                    .font(.system(size: 9))
-                                    .foregroundStyle(.white.opacity(0.65))
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .contentShape(Rectangle())
-                            .onDrag { NSItemProvider(contentsOf: item.url) ?? NSItemProvider() }
-                            .onTapGesture { NSWorkspace.shared.open(item.url) }
-                            .contextMenu {
-                                Button("Reveal in Finder") {
-                                    NSWorkspace.shared.activateFileViewerSelecting([item.url])
-                                }
-                                Button("Copy Path") {
-                                    let pasteboard = NSPasteboard.general
-                                    pasteboard.clearContents()
-                                    pasteboard.setString(item.url.path, forType: .string)
-                                }
-                            }
-                            .help("\(item.name) · \(DownloadDateText.string(from: item.modifiedDate))")
-                            .accessibilityLabel("\(item.name), \(DownloadDateText.string(from: item.modifiedDate))")
+                .padding(.vertical, 2)
+            }
+        }
+    }
+
+    private func sectionHeader(title: String, count: Int) -> some View {
+        HStack {
+            Text(title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.8))
+            Spacer()
+            Text("\(count)")
+                .font(.system(size: 10.5))
+                .foregroundStyle(.gray)
+        }
+    }
+
+    private var screenshotsSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            sectionHeader(title: "Screenshots", count: screenshots.recentScreenshots.count)
+
+            if filteredScreenshots.isEmpty {
+                if !state.filter.includesImages {
+                    Text(screenshotsEmptyTitle + " — switch to All or Images")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.white.opacity(0.45))
+                        .padding(.vertical, 4)
+                } else {
+                    VStack(spacing: 6) {
+                        Image(systemName: "camera.viewfinder")
+                            .font(.system(size: 24))
+                            .foregroundStyle(.white.opacity(0.35))
+                        Text(screenshotsEmptyTitle)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.6))
+                        if let subtitle = screenshotsEmptySubtitle {
+                            Text(subtitle)
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(.white.opacity(0.45))
+                                .multilineTextAlignment(.center)
                         }
                     }
-                    .padding(.vertical, 2)
+                    .frame(maxWidth: .infinity, minHeight: 140, maxHeight: 170)
+                    .accessibilityLabel(screenshotsEmptySubtitle.map { "\(screenshotsEmptyTitle). \($0)" } ?? screenshotsEmptyTitle)
+                }
+            } else {
+                LazyVGrid(
+                    columns: [
+                        GridItem(.flexible(), spacing: 10),
+                        GridItem(.flexible(), spacing: 10),
+                        GridItem(.flexible(), spacing: 10)
+                    ],
+                    spacing: 10
+                ) {
+                    ForEach(filteredScreenshots) { item in
+                        VStack(spacing: 4) {
+                            FileThumbnail(item: item, size: 64)
+                            Text(item.name)
+                                .font(.system(size: 9))
+                                .foregroundStyle(.white.opacity(0.65))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .frame(maxWidth: .infinity)
+                        }
+                        .contentShape(Rectangle())
+                        .onDrag { NSItemProvider(contentsOf: item.url) ?? NSItemProvider() }
+                        .onTapGesture { NSWorkspace.shared.open(item.url) }
+                        .contextMenu {
+                            Button("Reveal in Finder") {
+                                NSWorkspace.shared.activateFileViewerSelecting([item.url])
+                            }
+                            Button("Copy Path") {
+                                let pasteboard = NSPasteboard.general
+                                pasteboard.clearContents()
+                                pasteboard.setString(item.url.path, forType: .string)
+                            }
+                        }
+                        .help("\(item.name) · \(DownloadDateText.string(from: item.modifiedDate))")
+                        .accessibilityLabel("\(item.name), \(DownloadDateText.string(from: item.modifiedDate))")
+                    }
                 }
             }
         }
+    }
+
+    private var recordingsSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            sectionHeader(title: "Screen Recordings", count: screenshots.recentRecordings.count)
+
+            if filteredRecordings.isEmpty {
+                Text(screenshots.recentRecordings.isEmpty
+                     ? "No recordings yet — press ⌘⇧5 to record"
+                     : "No matches")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.white.opacity(0.45))
+                    .padding(.vertical, 4)
+            } else {
+                VStack(spacing: 6) {
+                    ForEach(filteredRecordings) { item in
+                        recordingRow(item)
+                    }
+                }
+            }
+        }
+    }
+
+    private func recordingRow(_ item: DownloadItem) -> some View {
+        HStack(spacing: 10) {
+            ZStack(alignment: .bottomTrailing) {
+                FileThumbnail(item: item, size: 56)
+                Image(systemName: "play.circle.fill")
+                    .font(.system(size: 15))
+                    .foregroundStyle(.white)
+                    .background(Circle().fill(Color.black.opacity(0.45)))
+                    .padding(3)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.name)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.88))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text("\(DownloadDateText.fileSize(item.size)) · \(DownloadDateText.string(from: item.modifiedDate))")
+                    .font(.system(size: 9))
+                    .foregroundStyle(.white.opacity(0.5))
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.05)))
+        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .onDrag { NSItemProvider(contentsOf: item.url) ?? NSItemProvider() }
+        .onTapGesture { NSWorkspace.shared.open(item.url) }
+        .contextMenu {
+            Button("Reveal in Finder") {
+                NSWorkspace.shared.activateFileViewerSelecting([item.url])
+            }
+            Button("Copy Path") {
+                let pasteboard = NSPasteboard.general
+                pasteboard.clearContents()
+                pasteboard.setString(item.url.path, forType: .string)
+            }
+        }
+        .help("\(item.name) · \(DownloadDateText.string(from: item.modifiedDate))")
+        .accessibilityLabel("\(item.name), \(DownloadDateText.string(from: item.modifiedDate))")
     }
 }

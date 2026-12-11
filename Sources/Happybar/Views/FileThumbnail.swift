@@ -1,5 +1,6 @@
 import AppKit
 import ImageIO
+import QuickLookThumbnailing
 import SwiftUI
 import HappybarCore
 
@@ -46,6 +47,8 @@ final class ThumbnailLoader: ObservableObject {
     @Published var image: NSImage?
     private var loadedKey: String?
 
+    private static let videoExtensions: Set<String> = ["mov", "mp4", "m4v", "avi", "mkv", "webm"]
+
     func load(item: DownloadItem) {
         let key = "\(item.url.path)|\(item.modifiedDate.timeIntervalSince1970)"
         if loadedKey == key, image != nil { return }
@@ -66,6 +69,33 @@ final class ThumbnailLoader: ObservableObject {
                     }
                     if self.loadedKey == key {
                         self.image = thumb
+                    }
+                }
+            }
+        } else if Self.videoExtensions.contains(item.url.pathExtension.lowercased()) {
+            // Screen recordings & movies: generate a real first-frame thumbnail
+            // via QuickLook (falls back to the generic file icon on failure).
+            let url = item.url
+            let request = QLThumbnailGenerator.Request(
+                fileAt: url,
+                size: CGSize(width: 160, height: 160),
+                scale: 2,
+                representationTypes: [.thumbnail, .lowQualityThumbnail]
+            )
+            QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { [weak self] thumbnail, _ in
+                // QLThumbnailRepresentation is not Sendable: extract image data
+                // here (on the callback queue) and only send Data to the main actor.
+                let imageData = thumbnail?.nsImage.tiffRepresentation
+                Task { @MainActor [weak self] in
+                    guard let self, self.loadedKey == key else { return }
+                    if let imageData, let image = NSImage(data: imageData) {
+                        ThumbnailCache.shared.setImage(image, forKey: key)
+                        self.image = image
+                    } else {
+                        let icon = NSWorkspace.shared.icon(forFile: url.path)
+                        icon.size = NSSize(width: 64, height: 64)
+                        ThumbnailCache.shared.setImage(icon, forKey: key)
+                        self.image = icon
                     }
                 }
             }

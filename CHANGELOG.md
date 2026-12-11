@@ -42,6 +42,11 @@ All notable changes to Happybar are documented here. Versions are grouped by rel
   - Every recent file, image and screenshot now shows its download
     date/time (system locale format) next to its size/name, with the
     full timestamp also available as a tooltip
+  - Latest screen recordings (⌘⇧5, e.g. `การบันทึกหน้าจอ …mov`) shown
+    in the Captures pane below Screenshots: latest 5, newest first,
+    with a real first-frame thumbnail (QuickLook), play badge, size
+    and date/time; tap to play, drag out, or Reveal/Copy Path.
+    Recordings follow the Files side of the filter (All/Files)
 - Smoke test checklist (`docs/SMOKE_TEST.md`)
 - Development plan for non-notch Macs (`docs/NOTCHLESS_MAC_PLAN.md`)
 - Core logic tests (`Tests/HappybarCoreTests`)

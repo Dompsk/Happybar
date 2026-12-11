@@ -14,6 +14,13 @@ enum DownloadDateText {
     static func string(from date: Date) -> String {
         formatter.string(from: date)
     }
+
+    static func fileSize(_ bytes: Int64) -> String {
+        let sizeFormatter = ByteCountFormatter()
+        sizeFormatter.allowedUnits = [.useKB, .useMB, .useGB]
+        sizeFormatter.countStyle = .file
+        return sizeFormatter.string(fromByteCount: bytes)
+    }
 }
 
 struct FileListView: View {
@@ -80,9 +87,6 @@ struct FileListView: View {
     }
 
     private func formatSize(_ bytes: Int64) -> String {
-        let formatter = ByteCountFormatter()
-        formatter.allowedUnits = [.useKB, .useMB, .useGB]
-        formatter.countStyle = .file
-        return formatter.string(fromByteCount: bytes)
+        DownloadDateText.fileSize(bytes)
     }
 }

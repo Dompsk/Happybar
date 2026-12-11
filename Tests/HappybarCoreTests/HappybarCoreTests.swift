@@ -59,6 +59,31 @@ final class HappybarCoreTests: XCTestCase {
         XCTAssertEqual(latest.last?.name, "Screenshot 5.png")
     }
 
+    func testScreenRecordingDetection() {
+        XCTAssertTrue(ScreenshotDetection.isScreenRecording(URL(fileURLWithPath: "/tmp/Screen Recording 2026-12-11 at 11.10.31.mov")))
+        XCTAssertTrue(ScreenshotDetection.isScreenRecording(URL(fileURLWithPath: "/tmp/การบันทึกหน้าจอ 2569-12-11 เวลา 11.10.31.mov")))
+        XCTAssertTrue(ScreenshotDetection.isScreenRecording(URL(fileURLWithPath: "/tmp/Screen Recording 2026-12-11 at 11.10.31.mp4")))
+        XCTAssertFalse(ScreenshotDetection.isScreenRecording(URL(fileURLWithPath: "/tmp/ภาพถ่ายหน้าจอ 2569-12-11.png")))
+        XCTAssertFalse(ScreenshotDetection.isScreenshot(URL(fileURLWithPath: "/tmp/การบันทึกหน้าจอ 2569-12-11.mov")))
+    }
+
+    func testLatestRecordingsCapsAt5NewestFirst() {
+        let base = Date(timeIntervalSince1970: 0)
+        var items: [DownloadItem] = []
+        for i in 0..<8 {
+            let url = URL(fileURLWithPath: "/tmp/Screen Recording \(i).mov")
+            items.append(DownloadItem(url: url, name: url.lastPathComponent, isImage: false,
+                                      modifiedDate: base.addingTimeInterval(TimeInterval(i)), size: 1))
+        }
+        // A newer screenshot must not leak into the recordings list.
+        items.append(DownloadItem(url: URL(fileURLWithPath: "/tmp/Screenshot newest.png"), name: "Screenshot newest.png",
+                                  isImage: true, modifiedDate: base.addingTimeInterval(9999), size: 1))
+        let latest = ScreenshotDetection.latestRecordings(from: items)
+        XCTAssertEqual(latest.count, 5)
+        XCTAssertEqual(latest.first?.name, "Screen Recording 7.mov")
+        XCTAssertEqual(latest.last?.name, "Screen Recording 3.mov")
+    }
+
     func testScreenshotFolderExpansion() {
         let desktop = URL(fileURLWithPath: "/Users/test/Desktop", isDirectory: true)
         XCTAssertEqual(ScreenshotDetection.expandedLocation(nil, desktopURL: desktop), desktop)
