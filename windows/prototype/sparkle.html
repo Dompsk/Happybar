@@ -16,7 +16,7 @@ body{font-family:"Segoe UI",-apple-system,Helvetica,Arial,sans-serif;color:#fff;
 .taskbar .ic.b{background:#2f6fed;border-color:#5b8cff}
 .clock{position:absolute;right:20px;font-size:13px;color:#e5edff;text-align:right;line-height:1.35}
 /* ---- Sparkle-trail handle: sits entirely ABOVE the taskbar (never inside it) ---- */
-.starwrap{position:absolute;right:170px;bottom:54px;z-index:50;height:44px;display:flex;align-items:center;cursor:pointer}
+.starwrap{position:absolute;right:24px;bottom:54px;z-index:50;height:44px;display:flex;align-items:center;cursor:pointer}
 .starwrap svg.main{width:34px;height:34px;flex:none;transition:transform .45s cubic-bezier(.34,1.3,.64,1)}
 .starwrap:hover svg.main,body.open .starwrap svg.main,body.pinned .starwrap svg.main{transform:rotate(45deg)}
 /* Reference composition: one long straight hairline running into the star,
@@ -29,7 +29,7 @@ body{font-family:"Segoe UI",-apple-system,Helvetica,Arial,sans-serif;color:#fff;
 body.pinned .starwrap .pin{opacity:1}
 .starwrap .mini{filter:none}
 /* ---- Objects panel: emerges upward from the handle, above the taskbar ---- */
-.drawer{position:absolute;right:170px;bottom:106px;width:min(720px,92vw);max-height:calc(100vh - 130px);overflow-y:auto;z-index:45;background:linear-gradient(160deg,rgba(255,255,255,.98),rgba(242,240,251,.95));backdrop-filter:blur(22px) saturate(1.4);-webkit-backdrop-filter:blur(22px) saturate(1.4);border:1px solid rgba(124,58,237,.14);border-radius:24px;box-shadow:0 28px 80px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.9);padding:20px 22px;color:#111;opacity:0;transform:translateY(18px) scale(.97);transform-origin:bottom right;pointer-events:none;transition:transform .45s cubic-bezier(.34,1.3,.64,1),opacity .25s}
+.drawer{position:absolute;right:24px;bottom:106px;width:min(720px,92vw);max-height:calc(100vh - 130px);overflow-y:auto;z-index:45;background:linear-gradient(160deg,rgba(255,255,255,.98),rgba(242,240,251,.95));backdrop-filter:blur(22px) saturate(1.4);-webkit-backdrop-filter:blur(22px) saturate(1.4);border:1px solid rgba(124,58,237,.14);border-radius:24px;box-shadow:0 28px 80px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.9);padding:20px 22px;color:#111;opacity:0;transform:translateY(18px) scale(.97);transform-origin:bottom right;pointer-events:none;transition:transform .45s cubic-bezier(.34,1.3,.64,1),opacity .25s}
 .drawer::before{content:"";position:absolute;left:22px;right:22px;top:0;height:2px;background:#111}
 body.open .drawer{opacity:1;transform:translateY(0);pointer-events:auto}
 .drawer h2{font-size:13px;letter-spacing:3px;color:#111;margin-bottom:6px;font-weight:700}
