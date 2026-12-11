@@ -135,5 +135,8 @@ document.querySelectorAll("[data-copy]").forEach(b=>b.addEventListener("click",a
   toast.classList.add("show"); setTimeout(()=>toast.classList.remove("show"),1600);
 }));
 document.addEventListener("keydown",e=>{ if(e.key==="Escape") body.classList.remove("open"); });
+// Deep-link helpers for screenshots/recordings: ?open&pane=files|shelf|clipboard|youtube
+{ const pane=new URLSearchParams(location.search).get("pane");
+  if(pane){ const t=document.querySelector('.tab[data-pane="'+pane+'"]'); if(t) t.click(); } }
 </script>
 </body></html>
