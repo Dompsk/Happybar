@@ -8,10 +8,10 @@
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8">
-            <Button Content="YouTube" />
-            <Button Content="Files" />
-            <Button Content="Shelf" />
-            <Button Content="Clipboard" />
+            <Button Content="YouTube" Tag="youtube" Click="TabButton_Click" />
+            <Button Content="Files" Tag="files" Click="TabButton_Click" />
+            <Button Content="Shelf" Tag="shelf" Click="TabButton_Click" />
+            <Button Content="Clipboard" Tag="clipboard" Click="TabButton_Click" />
             <Button x:Name="UpdateButton" Content="⟳ Updates" Click="UpdateButton_Click" />
             <Border Margin="16,0,0,0" Padding="10,6" CornerRadius="999" Background="#1AFFFFFF"
                     HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -19,8 +19,8 @@
             </Border>
         </StackPanel>
 
-        <!-- YouTube / media tab (SMTC). TODO: bind to MediaService + progress timer. -->
-        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="18" Margin="0,20,0,0">
+        <!-- YouTube / media tab (SMTC). Progress is a placeholder until SMTC timeline wiring. -->
+        <StackPanel x:Name="YouTubePane" Grid.Row="1" Orientation="Horizontal" Spacing="18" Margin="0,20,0,0">
             <Border Width="84" Height="84" CornerRadius="14">
                 <Border.Background>
                     <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
@@ -41,5 +41,41 @@
                 </StackPanel>
             </StackPanel>
         </StackPanel>
+
+        <!-- Files tab: recent downloads + auto-detected captures -->
+        <ScrollViewer Grid.Row="1" x:Name="FilesPane" Visibility="Collapsed" Margin="0,16,0,0">
+            <StackPanel>
+                <TextBlock Text="RECENT DOWNLOADS" FontSize="12" Foreground="#CBD5E1" Margin="0,4,0,4" />
+                <StackPanel x:Name="DownloadsList" />
+                <TextBlock x:Name="CaptureFolderText" FontSize="11" Foreground="#93A5C2" TextWrapping="Wrap" Margin="0,14,0,0" />
+                <TextBlock Text="SCREENSHOTS (latest 15)" FontSize="12" Foreground="#CBD5E1" Margin="0,12,0,4" />
+                <StackPanel x:Name="ScreenshotsList" />
+                <TextBlock Text="SCREEN RECORDINGS (latest 2)" FontSize="12" Foreground="#CBD5E1" Margin="0,14,0,4" />
+                <StackPanel x:Name="RecordingsList" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Shelf tab -->
+        <ScrollViewer Grid.Row="1" x:Name="ShelfPane" Visibility="Collapsed" Margin="0,16,0,0">
+            <StackPanel>
+                <TextBlock Text="FILE SHELF" FontSize="12" Foreground="#CBD5E1" Margin="0,4,0,4" />
+                <TextBlock x:Name="ShelfErrorText" FontSize="11" Foreground="#F59E0B" TextWrapping="Wrap" />
+                <StackPanel x:Name="ShelfList" />
+                <TextBlock Text="Drop files onto the panel to stash them here (drag &amp; drop wiring TODO)."
+                           FontSize="11" Foreground="#93A5C2" Margin="0,10,0,0" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Clipboard tab -->
+        <ScrollViewer Grid.Row="1" x:Name="ClipboardPane" Visibility="Collapsed" Margin="0,16,0,0">
+            <StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,4">
+                    <TextBlock Text="CLIPBOARD HISTORY" FontSize="12" Foreground="#CBD5E1" VerticalAlignment="Center" />
+                    <Button x:Name="PauseButton" Content="Pause" Click="PauseButton_Click" />
+                    <Button Content="Clear" Click="ClearClipboard_Click" />
+                </StackPanel>
+                <StackPanel x:Name="ClipboardList" />
+            </StackPanel>
+        </ScrollViewer>
     </Grid>
 </Window>

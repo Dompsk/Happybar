@@ -38,10 +38,25 @@ dotnet build -c Release
 - `App.xaml(.cs)` — creates the strip + panel windows, wires the toggle.
 - `StripWindow.xaml(.cs)` — borderless topmost strip window; positions and
   colours itself from `TaskbarDetector`; raises `Clicked`.
-- `PanelWindow.xaml(.cs)` — expanded panel (tabs + media UI), positioned
-  flush above the taskbar at bottom-right; `Toggle()` shows/hides it.
+- `PanelWindow.xaml(.cs)` — expanded panel (YouTube/Files/Shelf/Clipboard
+  tabs), positioned flush above the taskbar at bottom-right; `Toggle()`
+  shows/hides it; Alt+Space / Alt+1–4 hotkeys via `HotkeyService`.
 - `Services/TaskbarDetector.cs` — taskbar rect/edge + theme/accent detection.
 - `Services/MediaService.cs` — Now Playing via SMTC (play/pause/next/prev).
+- `Services/KnownFolders.cs` — Downloads/Pictures/Videos/Desktop via
+  `SHGetKnownFolderPath` (registry + `%USERPROFILE%` fallbacks).
+- `Services/CaptureFolderLocator.cs` — auto-detects this machine's
+  screenshot folders (`Pictures\Screenshots`, …) and recording folders
+  (`Videos\Captures`, …); only existing folders are used.
+- `Services/CaptureDetection.cs` — screenshot/recording filename rules
+  (incl. Thai names), latest-15 screenshots / latest-2 recordings.
+- `Services/CapturesMonitor.cs` / `DownloadsMonitor.cs` — `FileSystemWatcher`
+  + debounce + 30s fallback rescan; folders re-resolved every cycle.
+- `Services/ClipboardHistory.cs` / `ClipboardMonitor.cs` — text history
+  (cap 20, pause/clear) fed by WinRT `Clipboard.ContentChanged`.
+- `Services/ShelfService.cs` — JSON-persisted file shelf in `%LOCALAPPDATA%\Happybar`.
+- `Services/HotkeyService.cs` — `RegisterHotKey` + window subclass (WM_HOTKEY).
+- `Services/UpdateService.cs` — GitHub `VERSION` check (same source as macOS).
 
 ## Feature mapping (macOS → Windows)
 
@@ -60,7 +75,11 @@ dotnet build -c Release
 
 ## Milestones
 
-1. Compile pass on Windows; strip + panel toggling works, colours auto-match.
-2. Files tab (Downloads + Screenshots + Recordings watchers), Shelf.
-3. Clipboard history + hotkeys + tray icon + Settings (Display Mode).
-4. Mini Player (WebView2) and auto-update install.
+1. Compile pass on Windows; strip + panel toggling works, colours auto-match. **← next (needs a Windows machine)**
+2. Files tab (Downloads + Screenshots + Recordings watchers), Shelf. **Implemented in code, awaiting compile pass:**
+   - `KnownFolders` resolves Downloads/Pictures/Videos via `SHGetKnownFolderPath` (registry + `%USERPROFILE%` fallbacks), so OneDrive redirection and moved shell folders are followed.
+   - `CaptureFolderLocator` auto-detects this machine's screenshot folders (`Pictures\Screenshots`, etc.) and recording folders (`Videos\Captures`, etc.) and only watches/list folders that exist.
+   - `CapturesMonitor` / `DownloadsMonitor` (`FileSystemWatcher` + debounce + 30s fallback rescan, re-resolving folders each cycle). Screenshots cap 15, recordings cap 2, downloads images 10 / files 15.
+   - `ShelfService` persists paths to `%LOCALAPPDATA%\Happybar\shelf.json` (dedup case-insensitive, missing files flagged unavailable).
+3. Clipboard history + hotkeys + tray icon + Settings (Display Mode). **Clipboard + hotkeys implemented in code, awaiting compile pass:** `ClipboardMonitor` (WinRT `ContentChanged`, history cap 20, pause/clear), `HotkeyService` (`RegisterHotKey` + window subclass: Alt+Space toggle, Alt+1–4 tabs). Tray icon still TODO.
+4. Mini Player (WebView2) and auto-update install. **Update check implemented** (`UpdateService` + panel button, same GitHub `VERSION` source as macOS; asset-existence guard + silent install still TODO).

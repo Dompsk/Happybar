@@ -138,7 +138,7 @@ document.querySelectorAll("[data-copy]").forEach(b=>b.addEventListener("click",a
 }));
 document.addEventListener("keydown",e=>{ if(e.key==="Escape") body.classList.remove("open"); });
 // ---- Check for updates (same source as the macOS app: raw VERSION file on GitHub) ----
-const PROTO_VERSION="0.1.0";
+const PROTO_VERSION="0.2.0";
 let toastTimer=null;
 function showToast(msg,ms=2200){ toast.textContent=msg; toast.classList.add("show"); clearTimeout(toastTimer); toastTimer=setTimeout(()=>toast.classList.remove("show"),ms); }
 function isNewer(cand,cur){ const p=v=>v.split(".").map(x=>parseInt(x,10)||0); const a=p(cand),b=p(cur);

@@ -14,7 +14,7 @@ namespace Happybar.Windows.Services;
 /// </summary>
 public sealed class UpdateService
 {
-    public const string CurrentVersion = "0.1.0";
+    public const string CurrentVersion = "0.2.0";
     private const string VersionUrl = "https://raw.githubusercontent.com/Dompsk/Happybar/main/VERSION";
 
     public async Task<string?> GetLatestVersionAsync()
