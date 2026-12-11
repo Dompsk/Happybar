@@ -3,7 +3,7 @@ set -e
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="Happybar"
 BUNDLE_ID="com.dompsk.happybar"
-VERSION="1.3.1"
+VERSION="1.3.2"
 # Single source of truth: repo-root VERSION file overrides the fallback above.
 # release.sh keeps both in sync; install.sh always prefers VERSION.
 if [ -f "$PROJECT_DIR/VERSION" ]; then
