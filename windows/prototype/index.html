@@ -128,9 +128,11 @@ playBtn.addEventListener("click",()=>setPlaying(!playing)); setPlaying(true);
 document.getElementById("next").addEventListener("click",()=>{pos=0;fill.style.width="0%";tCur.textContent="0:00";});
 document.getElementById("prev").addEventListener("click",()=>{pos=0;fill.style.width="0%";tCur.textContent="0:00";});
 document.getElementById("prog").addEventListener("click",e=>{ const r=e.currentTarget.getBoundingClientRect(); pos=Math.round((e.clientX-r.left)/r.width*dur); fill.style.width=(pos/dur*100)+"%"; tCur.textContent=fmt(pos); });
-document.querySelectorAll("[data-copy]").forEach(b=>b.addEventListener("click",()=>{
-  try{navigator.clipboard.writeText(b.dataset.copy);}catch(e){}
-  toast.textContent="Copied to clipboard"; toast.classList.add("show"); setTimeout(()=>toast.classList.remove("show"),1400);
+document.querySelectorAll("[data-copy]").forEach(b=>b.addEventListener("click",async()=>{
+  let ok=false;
+  try{ await navigator.clipboard.writeText(b.dataset.copy); ok=true; }catch(e){ ok=false; }
+  toast.textContent=ok?"Copied to clipboard":"Copy blocked by browser (open via http://localhost)";
+  toast.classList.add("show"); setTimeout(()=>toast.classList.remove("show"),1600);
 }));
 document.addEventListener("keydown",e=>{ if(e.key==="Escape") body.classList.remove("open"); });
 </script>
