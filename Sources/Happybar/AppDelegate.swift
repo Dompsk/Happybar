@@ -28,12 +28,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupKeyboardMonitors()
         observeScreenChanges()
         observeSettings()
+        installTerminationSignals()
         UpdateChecker.shared.checkForUpdates()
 
         // Close any auto-created SwiftUI window, but never the notch or Mini Player panels.
         for window in NSApp.windows where window !== panel && !(window is MiniPlayerPanel) && window.title != "Happybar Settings" {
             window.orderOut(nil)
             window.close()
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        // Stop the MediaRemote stream child process so it is not orphaned
+        // (SIGTERM/kill loses the singleton deinit, leaving perl streamers behind).
+        NowPlayingController.shared.shutdown()
+    }
+
+    private var terminationSources: [DispatchSourceSignal] = []
+
+    /// SIGTERM/SIGINT (e.g. `pkill Happybar`) bypass applicationWillTerminate,
+    /// so clean up the stream child explicitly before exiting.
+    private func installTerminationSignals() {
+        for sig in [SIGTERM, SIGINT] {
+            signal(sig, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+            source.setEventHandler {
+                NowPlayingController.shared.shutdown()
+                exit(0)
+            }
+            source.resume()
+            terminationSources.append(source)
         }
     }
 

@@ -25,6 +25,9 @@ final class NowPlayingController: ObservableObject {
     private var lastTrackKey: String = ""
     private var wakeObserver: NSObjectProtocol?
     private var restartTask: Task<Void, Never>?
+    private var watchdogTimer: Timer?
+    private var lastChunkAt = Date()
+    private var isShutdown = false
 
     // Throttle state
     private var pendingTitle: String = ""
@@ -48,10 +51,63 @@ final class NowPlayingController: ObservableObject {
                 self?.restartStreaming()
             }
         }
+        startWatchdog()
     }
 
     deinit {
         process?.terminate()
+    }
+
+    /// Terminate the stream child and cancel timers/tasks. Called from
+    /// `applicationWillTerminate` so quitting (or SIGTERM) does not leave
+    /// orphan `perl … stream` processes behind.
+    func shutdown() {
+        guard !isShutdown else { return }
+        isShutdown = true
+        watchdogTimer?.invalidate()
+        watchdogTimer = nil
+        progressTimer?.invalidate()
+        progressTimer = nil
+        restartTask?.cancel()
+        flushTask?.cancel()
+        applyTask?.cancel()
+        pipe?.fileHandleForReading.readabilityHandler = nil
+        if let proc = process, proc.isRunning {
+            proc.terminate()
+        }
+        process = nil
+        pipe = nil
+    }
+
+    /// Restart a stalled stream: if a track is marked playing but no chunk
+    /// arrived for 2 minutes, or the stream has been totally silent for
+    /// 10 minutes (lost MediaRemote registration), restart it. The latter
+    /// covers the case where playback started while the stream was dead —
+    /// with no chunk ever arriving, `hasTrack` alone would never recover.
+    private func startWatchdog() {
+        let timer = Timer.scheduledTimer(withTimeInterval: 15.0, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, !self.isShutdown, self.process?.isRunning == true else { return }
+                let silentFor = Date().timeIntervalSince(self.lastChunkAt)
+                let limit: TimeInterval = self.hasTrack ? 120 : 600
+                if silentFor > limit {
+                    Logger(subsystem: "com.dompsk.happybar", category: "nowplaying").debug("NowPlaying: stream silent \(Int(silentFor))s (hasTrack=\(self.hasTrack)), restarting")
+                    self.restartStreaming()
+                }
+            }
+        }
+        timer.tolerance = 5.0
+        watchdogTimer = timer
+    }
+
+    /// Restart the stream if it has been silent for over a minute.
+    /// Called when the panel opens so a dead stream recovers immediately
+    /// instead of waiting for the watchdog.
+    func refreshIfStale() {
+        guard !isShutdown, process?.isRunning == true else { return }
+        if Date().timeIntervalSince(lastChunkAt) > 60 {
+            restartStreaming()
+        }
     }
 
     private var scriptURL: URL? {
@@ -107,16 +163,32 @@ final class NowPlayingController: ObservableObject {
     }
 
     private func startStreaming() {
-        guard let scriptURL, let frameworkPath else {
-            Logger(subsystem: "com.dompsk.happybar", category: "nowplaying").error("NowPlaying: adapter not found in bundle")
+        guard !isShutdown, let scriptURL, let frameworkPath else {
+            if !isShutdown {
+                Logger(subsystem: "com.dompsk.happybar", category: "nowplaying").error("NowPlaying: adapter not found in bundle")
+            }
             return
         }
+        lastChunkAt = Date()
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
         proc.arguments = [scriptURL.path, frameworkPath, "stream", "--no-diff", "--debounce=250"]
         let p = Pipe()
         proc.standardOutput = p
-        proc.standardError = Pipe()
+        // Drain stderr continuously: an unread pipe fills (64KB) and then
+        // blocks the adapter forever, silently stalling the stream.
+        let errPipe = Pipe()
+        proc.standardError = errPipe
+        errPipe.fileHandleForReading.readabilityHandler = { handle in
+            let data = handle.availableData
+            if data.isEmpty {
+                handle.readabilityHandler = nil
+                return
+            }
+            if let message = String(data: data, encoding: .utf8), !message.isEmpty {
+                Logger(subsystem: "com.dompsk.happybar", category: "nowplaying").debug("NowPlaying adapter stderr: \(message.prefix(300))")
+            }
+        }
         self.pipe = p
         self.process = proc
 
@@ -145,6 +217,7 @@ final class NowPlayingController: ObservableObject {
     }
 
     private func enqueueOutput(_ chunk: String) {
+        lastChunkAt = Date()
         pendingOutput.append(chunk)
         guard flushTask == nil else { return }
         flushTask = Task { @MainActor [weak self] in
@@ -247,8 +320,8 @@ final class NowPlayingController: ObservableObject {
             let proc = Process()
             proc.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
             proc.arguments = [scriptURL.path, frameworkPath, "send", String(cmd)]
-            proc.standardOutput = Pipe()
-            proc.standardError = Pipe()
+            proc.standardOutput = FileHandle.nullDevice
+            proc.standardError = FileHandle.nullDevice
             try? proc.run()
             proc.waitUntilExit()
         }
