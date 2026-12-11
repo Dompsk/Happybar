@@ -56,6 +56,21 @@ body.open .section{opacity:1;transform:translateY(0) scale(1);pointer-events:aut
 .nm{font-size:14px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mt{font-size:12px;color:#6b7280;margin-top:2px}
 .sect{font-size:11px;letter-spacing:2px;color:#6b7280;font-weight:700;margin:14px 0 2px}
+.filesbody{display:flex;gap:20px;margin-top:4px}
+.filescol{flex:1;min-width:0}
+.capscol{width:47%;flex:none}
+.filescol .sect,.capscol .sect{margin-top:10px}
+.filescol .row{padding:9px 4px}
+.filescol .mt{white-space:nowrap}
+.shotgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-top:6px}
+.shotitem{border:0;background:transparent;padding:0;cursor:pointer;font:inherit;text-align:center;color:#111}
+.shotitem .thumb{position:relative;height:54px;border-radius:10px;overflow:hidden}
+.shotitem .thumb::after{content:"";position:absolute;inset:0;background:linear-gradient(160deg,rgba(255,255,255,.25),transparent 55%)}
+.shotitem .nm{font-size:10.5px;margin-top:4px}
+.recrow{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:transparent;border:0;border-bottom:1px solid #e7e7ee;padding:8px 4px;color:#111;font:inherit;cursor:pointer}
+.recrow:hover{background:#f3f4f6}
+.recrow .rthumb{position:relative;width:58px;height:36px;border-radius:8px;flex:none;background:linear-gradient(145deg,#f472b6,#a855f7)}
+.recrow .rthumb::after{content:"▶";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px;text-shadow:0 1px 4px rgba(0,0,0,.5)}
 .search{display:flex;align-items:center;gap:8px;background:#f3f4f6;border-radius:12px;padding:9px 12px}
 .search input{flex:1;background:none;border:0;outline:0;color:#111;font:inherit;font-size:14px}
 .chip{font-size:12px;padding:6px 12px;border-radius:999px;background:#eef0f4;color:#374151;border:0;cursor:pointer;font:inherit;font-weight:600}
@@ -92,15 +107,30 @@ body.open .section{opacity:1;transform:translateY(0) scale(1);pointer-events:aut
       <div style="display:flex;gap:8px;margin-top:10px" id="fileChips">
         <button class="chip on" data-filter="all">All</button><button class="chip" data-filter="downloads">Downloads</button><button class="chip" data-filter="screenshots">Screenshots</button><button class="chip" data-filter="recordings">Recordings</button>
       </div>
-      <div id="filesList">
-        <div class="sect" data-group="downloads">RECENT DOWNLOADS</div>
-        <button class="row fitem" data-group="downloads" data-name="report.pdf"><span class="fi" style="background:linear-gradient(145deg,#38bdf8,#6366f1)"></span><span><span class="nm">report.pdf</span><div class="mt">13.1 MB · 11 Dec 2026, 20:40</div></span></button>
-        <button class="row fitem" data-group="downloads" data-name="design.fig"><span class="fi" style="background:linear-gradient(145deg,#f472b6,#a855f7)"></span><span><span class="nm">design.fig</span><div class="mt">6.0 MB · 11 Dec 2026, 20:40</div></span></button>
-        <div class="sect" data-group="screenshots">SCREENSHOTS — Pictures\Screenshots (auto-detected)</div>
-        <button class="row fitem" data-group="screenshots" data-name="screenshot 00.28.png"><span class="fi" style="background:linear-gradient(145deg,#34d399,#059669)"></span><span><span class="nm">Screenshot 00.28.png</span><div class="mt">3.6 MB · 11 Dec 2026, 00:28</div></span></button>
-        <div class="sect" data-group="recordings">SCREEN RECORDINGS — Videos\Captures (latest 2)</div>
-        <button class="row fitem" data-group="recordings" data-name="screen recording 11.10.mov"><span class="fi" style="background:linear-gradient(145deg,#f472b6,#a855f7)"></span><span><span class="nm">▶ Recording 11.10.mov</span><div class="mt">32.6 MB · 11 Dec 2026, 11:10</div></span></button>
+      <div class="filesbody" id="filesList">
+        <div class="filescol" id="colDownloads">
+          <div class="sect">RECENT DOWNLOADS</div>
+          <button class="row fitem" data-group="downloads" data-name="report.pdf"><span class="fi" style="background:linear-gradient(145deg,#38bdf8,#6366f1)"></span><span style="min-width:0"><span class="nm">report.pdf</span><div class="mt">13.1 MB · 11 Dec, 20:40</div></span></button>
+          <button class="row fitem" data-group="downloads" data-name="design.fig"><span class="fi" style="background:linear-gradient(145deg,#f472b6,#a855f7)"></span><span style="min-width:0"><span class="nm">design.fig</span><div class="mt">6.0 MB · 11 Dec, 20:40</div></span></button>
+          <button class="row fitem" data-group="downloads" data-name="vscode.dmg"><span class="fi" style="background:linear-gradient(145deg,#34d399,#059669)"></span><span style="min-width:0"><span class="nm">VSCode-darwin-arm64.dmg</span><div class="mt">317.4 MB · 10 Dec, 18:56</div></span></button>
+        </div>
+        <div class="capscol" id="colCaptures">
+          <div id="secScreenshots">
+            <div class="sect">SCREENSHOTS · latest 15</div>
+            <div class="shotgrid">
+              <button class="shotitem fitem" data-group="screenshots" data-name="screenshot 00.28.png"><span class="thumb" style="display:block;background:linear-gradient(145deg,#e0f2fe,#38bdf8)"></span><span class="nm">00.28.png</span></button>
+              <button class="shotitem fitem" data-group="screenshots" data-name="screenshot 23.19.png"><span class="thumb" style="display:block;background:linear-gradient(145deg,#ede9fe,#a78bfa)"></span><span class="nm">23.19.png</span></button>
+              <button class="shotitem fitem" data-group="screenshots" data-name="screenshot 19.42.png"><span class="thumb" style="display:block;background:linear-gradient(145deg,#fce7f3,#f472b6)"></span><span class="nm">19.42.png</span></button>
+            </div>
+          </div>
+          <div id="secRecordings">
+            <div class="sect">RECORDINGS · latest 2</div>
+            <button class="recrow fitem" data-group="recordings" data-name="screen recording 11.10.mov"><span class="rthumb"></span><span style="min-width:0"><span class="nm">Recording 11.10.mov</span><div class="mt">32.6 MB · 11:10</div></span></button>
+            <button class="recrow fitem" data-group="recordings" data-name="screen recording 11.08.mov"><span class="rthumb" style="background:linear-gradient(145deg,#38bdf8,#2563eb)"></span><span style="min-width:0"><span class="nm">Recording 11.08.mov</span><div class="mt">50.2 MB · 11:08</div></span></button>
+          </div>
+        </div>
       </div>
+      <div style="margin-top:12px;font-size:11px;color:#9ca3af">Auto-detected folders: Pictures\Screenshots · Videos\Captures · Downloads</div>
       <div class="empty" id="filesEmpty" style="display:none">No files match your search / filter.</div>
     </div>
 
@@ -189,7 +219,10 @@ let fileFilter="all";
 function applyFileFilter(){
   const q=(document.getElementById("fileSearch").value||"").toLowerCase(); let any=false;
   document.querySelectorAll(".fitem").forEach(it=>{ const show=(fileFilter==="all"||it.dataset.group===fileFilter)&&it.dataset.name.includes(q); it.style.display=show?"":"none"; if(show)any=true; });
-  document.querySelectorAll(".sect").forEach(s=>{ s.style.display=(fileFilter==="all"||s.dataset.group===fileFilter)?"":"none"; });
+  document.getElementById("colDownloads").style.display=(fileFilter==="all"||fileFilter==="downloads")?"":"none";
+  document.getElementById("colCaptures").style.display=(fileFilter==="all"||fileFilter==="screenshots"||fileFilter==="recordings")?"":"none";
+  document.getElementById("secScreenshots").style.display=(fileFilter==="all"||fileFilter==="screenshots")?"":"none";
+  document.getElementById("secRecordings").style.display=(fileFilter==="all"||fileFilter==="recordings")?"":"none";
   document.getElementById("filesEmpty").style.display=any?"none":"";
 }
 document.getElementById("fileSearch").addEventListener("input",applyFileFilter);
