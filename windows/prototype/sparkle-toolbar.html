@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Happybar for Windows — Sparkle Toolbar (above-taskbar)</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:"Segoe UI",-apple-system,Helvetica,Arial,sans-serif;color:#fff;overflow:hidden}
+.screen{position:fixed;inset:0;background:radial-gradient(1100px 700px at 25% 20%,#27436e,#141d33 45%,#0a0f1c)}
+.desk{position:absolute;left:26px;top:34px;display:flex;flex-direction:column;gap:22px;opacity:.8}
+.desk div{width:70px;text-align:center;font-size:12px;color:#dbe7ff}
+.desk i{display:block;width:42px;height:42px;margin:0 auto 6px;border-radius:10px;background:linear-gradient(145deg,#7dd3fc,#2563eb)}
+.hint{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);text-align:center;color:rgba(255,255,255,.85);pointer-events:none;max-width:700px}
+.hint h1{font-size:32px;font-weight:650}
+.hint p{margin-top:10px;font-size:15px;color:rgba(255,255,255,.55);line-height:1.6}
+.taskbar{position:absolute;left:0;right:0;bottom:0;height:54px;background:rgba(16,20,30,.88);border-top:1px solid rgba(255,255,255,.10);display:flex;align-items:center;justify-content:center;gap:10px;z-index:30}
+.taskbar .ic{width:34px;height:34px;border-radius:8px;background:rgba(255,255,255,.10)}
+.taskbar .ic.b{background:linear-gradient(145deg,#38bdf8,#2563eb)}
+.clock{position:absolute;right:20px;font-size:13px;color:#e5edff;text-align:right;line-height:1.35}
+/* Sparkle handle: black-and-white line art resting ABOVE the taskbar */
+.starwrap{position:absolute;right:24px;bottom:54px;z-index:50;height:44px;display:flex;align-items:center;cursor:pointer}
+.starwrap svg.main{width:34px;height:34px;flex:none;transition:transform .45s cubic-bezier(.34,1.3,.64,1)}
+.starwrap:hover svg.main,body.tb-show .starwrap svg.main,body.open .starwrap svg.main{transform:rotate(45deg)}
+.starwrap .trails{position:relative;width:150px;height:2px;flex:none;margin-right:1px}
+.starwrap .trails i.main-line{position:absolute;left:0;top:0;width:150px;height:2px;background:#fff}
+.starwrap .dash{width:26px;height:3px;flex:none;margin-left:10px;background:#fff;clip-path:polygon(0 50%,10% 0,90% 0,100% 50%,90% 100%,10% 100%)}
+.starwrap .mini{position:absolute;right:20px;bottom:-13px;width:13px;height:13px}
+.starwrap .pin{position:absolute;left:146px;top:-1px;width:8px;height:8px;border-radius:50%;background:#fff;border:2px solid #111;opacity:0}
+body.pinned .starwrap .pin{opacity:1}
+/* Horizontal toolbar row above the handle.
+   NOTE: the body state class is "tb-show", NOT "toolbar" — putting class
+   "toolbar" on <body> makes the .toolbar component rule match <body>
+   itself (absolute, shrink-wrapped, transformed), collapsing the page. */
+.toolbar{position:absolute;right:24px;bottom:106px;z-index:46;display:flex;gap:6px;align-items:center;background:rgba(255,255,255,.96);border:1px solid rgba(0,0,0,.08);border-radius:999px;box-shadow:0 16px 44px rgba(0,0,0,.4);padding:8px;opacity:0;transform:translateY(10px) scale(.96);transform-origin:bottom right;pointer-events:none;transition:transform .35s cubic-bezier(.34,1.3,.64,1),opacity .22s}
+body.tb-show .toolbar{opacity:1;transform:translateY(0) scale(1);pointer-events:auto}
+.titem{display:flex;align-items:center;gap:7px;border:0;background:transparent;color:#111;font:inherit;font-size:13px;font-weight:600;padding:8px 13px;border-radius:999px;cursor:pointer;opacity:0;transform:translateY(8px) scale(.9);transition:opacity .25s,transform .35s cubic-bezier(.34,1.4,.64,1),background .15s}
+body.tb-show .titem{opacity:1;transform:translateY(0) scale(1)}
+.titem:hover{background:#f3f4f6}
+.titem.on{background:#111;color:#fff}
+.titem .tic{width:22px;height:22px;border-radius:7px;display:flex;align-items:center;justify-content:center;font-size:12px;color:#fff;flex:none}
+/* Section panel: pops up above the toolbar for the clicked item */
+.section{position:absolute;right:24px;bottom:164px;width:min(640px,92vw);max-height:calc(100vh - 190px);overflow-y:auto;z-index:45;background:linear-gradient(160deg,rgba(255,255,255,.98),rgba(242,240,251,.95));backdrop-filter:blur(22px);border:1px solid rgba(0,0,0,.08);border-radius:22px;box-shadow:0 26px 70px rgba(0,0,0,.4);padding:18px 20px;color:#111;opacity:0;transform:translateY(16px) scale(.97);transform-origin:bottom right;pointer-events:none;transition:transform .4s cubic-bezier(.34,1.3,.64,1),opacity .22s}
+.section::before{content:"";position:absolute;left:22px;right:22px;top:0;height:2px;background:#111}
+body.open .section{opacity:1;transform:translateY(0) scale(1);pointer-events:auto}
+.pane{display:none}
+.pane.on{display:block}
+.album{width:64px;height:64px;border-radius:12px;flex:none;background:linear-gradient(140deg,#f59e0b,#ec4899 55%,#8b5cf6)}
+.ttl{font-size:16px;font-weight:650}
+.sub{font-size:12.5px;color:#6b7280;margin-top:2px}
+.bar{height:5px;border-radius:99px;background:#e5e7eb;position:relative;cursor:pointer;margin-top:12px}
+.bar i{position:absolute;left:0;top:0;bottom:0;background:#111;border-radius:99px;width:42%}
+.ctrl{display:flex;align-items:center;gap:16px;margin-top:12px;font-size:17px}
+.ctrl button{background:none;border:0;color:#111;font-size:17px;cursor:pointer}
+.ctrl .play{width:40px;height:40px;border-radius:50%;background:#111;color:#fff;display:flex;align-items:center;justify-content:center;font-size:14px}
+.row{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:transparent;border:0;border-bottom:1px solid #e7e7ee;padding:11px 6px;color:#111;font:inherit;cursor:pointer}
+.row:hover{background:#f3f4f6}
+.row .fi{width:34px;height:34px;border-radius:10px;flex:none}
+.nm{font-size:14px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mt{font-size:12px;color:#6b7280;margin-top:2px}
+.sect{font-size:11px;letter-spacing:2px;color:#6b7280;font-weight:700;margin:14px 0 2px}
+.search{display:flex;align-items:center;gap:8px;background:#f3f4f6;border-radius:12px;padding:9px 12px}
+.search input{flex:1;background:none;border:0;outline:0;color:#111;font:inherit;font-size:14px}
+.chip{font-size:12px;padding:6px 12px;border-radius:999px;background:#eef0f4;color:#374151;border:0;cursor:pointer;font:inherit;font-weight:600}
+.chip.on{background:#111;color:#fff}
+.btn{background:#111;color:#fff;border:0;border-radius:10px;padding:8px 14px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.btn.light{background:#eef0f4;color:#111}
+.empty{border:1.5px dashed #cfd3dd;border-radius:16px;padding:24px;text-align:center;color:#6b7280;font-size:13.5px;line-height:1.6}
+.toast{position:absolute;left:50%;bottom:76px;transform:translate(-50%,10px);background:#111;color:#fff;border:1px solid rgba(255,255,255,.25);padding:8px 16px;border-radius:999px;font-size:13px;font-weight:600;opacity:0;transition:.25s;z-index:60;pointer-events:none}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+#envBadge{position:absolute;left:16px;bottom:66px;z-index:40;background:rgba(9,10,20,.9);border:1px solid rgba(255,255,255,.16);padding:7px 12px;border-radius:999px;font-size:12px;color:#cbd5e1}
+@media (prefers-reduced-motion: reduce){ *{transition:none!important} }
+</style></head><body class="playing">
+<div class="screen">
+  <div class="desk"><div><i></i>This PC</div><div><i></i>Recycle Bin</div><div><i></i>Projects</div></div>
+  <div class="hint"><h1>Happybar — Sparkle Toolbar</h1><p>Hover the sparkle above the taskbar: a horizontal toolbar pops up.<br>Click an item and its section rises above the toolbar. Esc closes.</p></div>
+  <div id="envBadge">Detecting environment…</div>
+
+  <div class="section" id="section">
+    <div class="pane on" id="pane-youtube">
+      <div style="display:flex;gap:16px;align-items:center">
+        <div class="album"></div>
+        <div style="flex:1;min-width:0">
+          <div class="ttl">Midnight Drive — LoFi Mix</div><div class="sub">Chill Beats · YouTube</div>
+          <div class="bar" id="prog"><i id="progFill"></i></div>
+          <div class="ctrl"><button id="prev">⏮</button><button class="play" id="playBtn">❚❚</button><button id="next">⏭</button>
+          <span style="font-size:12px;color:#6b7280" id="tCur">2:14 / 5:20</span>
+          <span style="margin-left:auto;font-size:12px;background:#f3f4f6;padding:6px 10px;border-radius:999px">Open in browser</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="pane" id="pane-files">
+      <div class="search"><span style="color:#9ca3af">⌕</span><input id="fileSearch" placeholder="Search downloads, screenshots, recordings…"></div>
+      <div style="display:flex;gap:8px;margin-top:10px" id="fileChips">
+        <button class="chip on" data-filter="all">All</button><button class="chip" data-filter="downloads">Downloads</button><button class="chip" data-filter="screenshots">Screenshots</button><button class="chip" data-filter="recordings">Recordings</button>
+      </div>
+      <div id="filesList">
+        <div class="sect" data-group="downloads">RECENT DOWNLOADS</div>
+        <button class="row fitem" data-group="downloads" data-name="report.pdf"><span class="fi" style="background:linear-gradient(145deg,#38bdf8,#6366f1)"></span><span><span class="nm">report.pdf</span><div class="mt">13.1 MB · 11 Dec 2026, 20:40</div></span></button>
+        <button class="row fitem" data-group="downloads" data-name="design.fig"><span class="fi" style="background:linear-gradient(145deg,#f472b6,#a855f7)"></span><span><span class="nm">design.fig</span><div class="mt">6.0 MB · 11 Dec 2026, 20:40</div></span></button>
+        <div class="sect" data-group="screenshots">SCREENSHOTS — Pictures\Screenshots (auto-detected)</div>
+        <button class="row fitem" data-group="screenshots" data-name="screenshot 00.28.png"><span class="fi" style="background:linear-gradient(145deg,#34d399,#059669)"></span><span><span class="nm">Screenshot 00.28.png</span><div class="mt">3.6 MB · 11 Dec 2026, 00:28</div></span></button>
+        <div class="sect" data-group="recordings">SCREEN RECORDINGS — Videos\Captures (latest 2)</div>
+        <button class="row fitem" data-group="recordings" data-name="screen recording 11.10.mov"><span class="fi" style="background:linear-gradient(145deg,#f472b6,#a855f7)"></span><span><span class="nm">▶ Recording 11.10.mov</span><div class="mt">32.6 MB · 11 Dec 2026, 11:10</div></span></button>
+      </div>
+      <div class="empty" id="filesEmpty" style="display:none">No files match your search / filter.</div>
+    </div>
+
+    <div class="pane" id="pane-shelf">
+      <div style="display:flex;align-items:center;gap:10px"><span style="font-weight:700;font-size:13px;letter-spacing:2px">SHELF</span><span style="flex:1"></span><button class="btn" id="addShelf">+ Add sample files</button></div>
+      <div id="shelfList"></div>
+      <div class="empty" id="shelfEmpty">Drag files onto the toolbar or panel to stash them here,<br>then drag them out into any app. (Real app: also via file picker)</div>
+    </div>
+
+    <div class="pane" id="pane-clipboard">
+      <div style="display:flex;gap:8px;align-items:center"><span style="font-weight:700;font-size:13px;letter-spacing:2px">CLIPBOARD</span><span style="flex:1"></span><button class="btn light" id="pauseBtn">Pause</button><button class="btn light" id="clearClip">Clear</button></div>
+      <div id="clipList"></div>
+      <div class="empty" id="clipEmpty">No copied text yet.</div>
+    </div>
+  </div>
+
+  <div class="toolbar" id="toolbar">
+    <button class="titem on" data-pane="youtube" style="transition-delay:0ms"><span class="tic" style="background:#dc2626">▶</span>Now Playing</button>
+    <button class="titem" data-pane="files" style="transition-delay:60ms"><span class="tic" style="background:#38bdf8">▦</span>Files</button>
+    <button class="titem" data-pane="shelf" style="transition-delay:120ms"><span class="tic" style="background:#34d399">▤</span>Shelf</button>
+    <button class="titem" data-pane="clipboard" style="transition-delay:180ms"><span class="tic" style="background:#a855f7">▣</span>Clipboard</button>
+    <button class="titem" id="updateBtn" style="transition-delay:240ms"><span class="tic" style="background:#f59e0b">⟳</span>Updates</button>
+  </div>
+
+  <div class="starwrap" id="starwrap" title="Happybar">
+    <span class="trails"><i class="main-line"></i></span>
+    <svg class="main" viewBox="0 0 100 100" aria-label="Happybar sparkle"><path fill="#fff" d="M50 2 L58 42 L98 50 L58 58 L50 98 L42 58 L2 50 L42 42 Z"/></svg>
+    <span class="dash"></span>
+    <svg class="mini" viewBox="0 0 100 100"><path fill="#fff" d="M50 2 L58 42 L98 50 L58 58 L50 98 L42 58 L2 50 L42 42 Z"/></svg>
+    <span class="pin"></span>
+  </div>
+
+  <div class="taskbar"><div class="ic b"></div><div class="ic"></div><div class="ic"></div><div class="ic"></div><div class="clock">11:15<br>11 Dec</div></div>
+  <div class="toast" id="toast">Copied</div>
+</div>
+<script>
+const body=document.body, star=document.getElementById("starwrap"), toolbar=document.getElementById("toolbar"), section=document.getElementById("section"), toast=document.getElementById("toast");
+let pinned=null, current="youtube", collapseTimer=null, toastTimer=null;
+function showToast(msg,ms=2200){ toast.textContent=msg; toast.classList.add("show"); clearTimeout(toastTimer); toastTimer=setTimeout(()=>toast.classList.remove("show"),ms); }
+function setActive(name){
+  current=name;
+  document.querySelectorAll(".titem[data-pane]").forEach(t=>t.classList.toggle("on",t.dataset.pane===name));
+  document.querySelectorAll(".pane").forEach(p=>p.classList.toggle("on",p.id==="pane-"+name));
+}
+function showToolbar(){ body.classList.add("tb-show"); }
+function openSection(name,pin){
+  setActive(name); body.classList.add("tb-show","open");
+  if(pin){ pinned=name; body.classList.add("pinned"); } else body.classList.remove("pinned");
+}
+function closeAll(){ body.classList.remove("tb-show","open","pinned"); pinned=null; }
+function scheduleCollapse(){ clearTimeout(collapseTimer); collapseTimer=setTimeout(()=>{ if(!pinned) closeAll(); },300); }
+function cancelCollapse(){ clearTimeout(collapseTimer); }
+star.addEventListener("mouseenter",()=>{ cancelCollapse(); if(!pinned) showToolbar(); });
+star.addEventListener("click",()=>{
+  if(pinned){ closeAll(); }
+  else { openSection(current,true); }
+});
+star.addEventListener("mouseleave",scheduleCollapse);
+toolbar.addEventListener("mouseenter",cancelCollapse);
+toolbar.addEventListener("mouseleave",scheduleCollapse);
+section.addEventListener("mouseenter",cancelCollapse);
+section.addEventListener("mouseleave",scheduleCollapse);
+star.addEventListener("contextmenu",e=>{ e.preventDefault(); showToast("Happybar — right-click sparkle to quit (real app)"); });
+document.querySelectorAll(".titem[data-pane]").forEach(t=>t.addEventListener("click",()=>{
+  if(pinned===t.dataset.pane){ pinned=null; body.classList.remove("pinned","open"); body.classList.add("tb-show"); setActive(t.dataset.pane); }
+  else openSection(t.dataset.pane,true);
+}));
+document.addEventListener("keydown",e=>{
+  if(e.key==="Escape"){ closeAll(); return; }
+  if(!e.altKey) return;
+  const map={"1":"youtube","2":"files","3":"shelf","4":"clipboard"};
+  if(e.key===" "){ e.preventDefault(); pinned?closeAll():openSection(current,true); }
+  else if(map[e.key]){ e.preventDefault(); openSection(map[e.key],true); }
+});
+// Media (simulated SMTC)
+let playing=true,pos=134,dur=320,timer=null;
+const playBtn=document.getElementById("playBtn"),fill=document.getElementById("progFill"),tCur=document.getElementById("tCur");
+const fmt=s=>Math.floor(s/60)+":"+String(Math.floor(s%60)).padStart(2,"0");
+function setPlaying(p){ playing=p; body.classList.toggle("playing",p); playBtn.textContent=p?"❚❚":"▶"; clearInterval(timer); if(p) timer=setInterval(()=>{ pos=Math.min(dur,pos+1); fill.style.width=(pos/dur*100)+"%"; tCur.textContent=fmt(pos)+" / 5:20"; },1000); }
+playBtn.addEventListener("click",()=>setPlaying(!playing)); setPlaying(true);
+document.getElementById("next").addEventListener("click",()=>{pos=0;fill.style.width="0%";tCur.textContent="0:00 / 5:20";});
+document.getElementById("prev").addEventListener("click",()=>{pos=0;fill.style.width="0%";tCur.textContent="0:00 / 5:20";});
+document.getElementById("prog").addEventListener("click",e=>{ const r=e.currentTarget.getBoundingClientRect(); pos=Math.round((e.clientX-r.left)/r.width*dur); fill.style.width=(pos/dur*100)+"%"; tCur.textContent=fmt(pos)+" / 5:20"; });
+// Files search + filter
+let fileFilter="all";
+function applyFileFilter(){
+  const q=(document.getElementById("fileSearch").value||"").toLowerCase(); let any=false;
+  document.querySelectorAll(".fitem").forEach(it=>{ const show=(fileFilter==="all"||it.dataset.group===fileFilter)&&it.dataset.name.includes(q); it.style.display=show?"":"none"; if(show)any=true; });
+  document.querySelectorAll(".sect").forEach(s=>{ s.style.display=(fileFilter==="all"||s.dataset.group===fileFilter)?"":"none"; });
+  document.getElementById("filesEmpty").style.display=any?"none":"";
+}
+document.getElementById("fileSearch").addEventListener("input",applyFileFilter);
+document.querySelectorAll("#fileChips .chip").forEach(c=>c.addEventListener("click",()=>{
+  document.querySelectorAll("#fileChips .chip").forEach(x=>x.classList.remove("on")); c.classList.add("on"); fileFilter=c.dataset.filter; applyFileFilter();
+}));
+document.querySelectorAll(".fitem").forEach(it=>it.addEventListener("click",()=>showToast(it.dataset.name+" — open/drag in the real app")));
+// Shelf (simulated add)
+const shelfSamples=[["report-final.pdf","6.0 MB · just added"],["Recording 11.10.mov","32.6 MB · just added"],["Screenshot 00.28.png","3.6 MB · just added"]];
+let shelfIdx=0;
+document.getElementById("addShelf").addEventListener("click",()=>{
+  if(shelfIdx>=shelfSamples.length){ showToast("Sample files exhausted in this simulation"); return; }
+  const [nm,mt]=shelfSamples[shelfIdx++];
+  const row=document.createElement("div"); row.className="row";
+  row.innerHTML='<span class="fi" style="background:linear-gradient(145deg,#34d399,#059669)"></span><span><span class="nm"></span><div class="mt"></div></span>';
+  row.querySelector(".nm").textContent=nm; row.querySelector(".mt").textContent=mt;
+  document.getElementById("shelfList").appendChild(row);
+  document.getElementById("shelfEmpty").style.display="none";
+});
+// Clipboard (simulated history)
+let clipPaused=false;
+const clipData=[["Quarterly report draft — see shared drive","2m ago"],["https://example.com/invoice-1042.pdf","18m ago"]];
+function renderClip(){
+  const list=document.getElementById("clipList"); list.innerHTML="";
+  clipData.forEach(([txt,when])=>{
+    const b=document.createElement("button"); b.className="row";
+    b.innerHTML='<span class="fi" style="background:linear-gradient(145deg,#a855f7,#7c3aed)"></span><span><span class="nm"></span><div class="mt"></div></span>';
+    b.querySelector(".nm").textContent=txt; b.querySelector(".mt").textContent=when+" · click to copy";
+    b.addEventListener("click",async()=>{ let ok=false; try{ await navigator.clipboard.writeText(txt); ok=true; }catch(e){}
+      showToast(ok?"Copied to clipboard":"Copy blocked by browser (use localhost)"); });
+    list.appendChild(b);
+  });
+  document.getElementById("clipEmpty").style.display=clipData.length?"none":"";
+}
+renderClip();
+document.getElementById("pauseBtn").addEventListener("click",e=>{ clipPaused=!clipPaused; e.currentTarget.textContent=clipPaused?"Resume":"Pause"; showToast(clipPaused?"Clipboard tracking paused":"Clipboard tracking resumed"); });
+document.getElementById("clearClip").addEventListener("click",()=>{ clipData.length=0; renderClip(); showToast("Clipboard history cleared"); });
+// Updates check (same GitHub VERSION source as macOS app)
+const PROTO_VERSION="0.2.0";
+function isNewer(cand,cur){ const p=v=>v.split(".").map(x=>parseInt(x,10)||0); const a=p(cand),b=p(cur); for(let i=0;i<Math.max(a.length,b.length);i++){ const d=(a[i]||0)-(b[i]||0); if(d) return d>0; } return false; }
+document.getElementById("updateBtn").addEventListener("click",async()=>{
+  showToast("Checking for updates…",4000);
+  try{
+    const ctl=new AbortController(); const t=setTimeout(()=>ctl.abort(),8000);
+    const r=await fetch("https://raw.githubusercontent.com/Dompsk/Happybar/main/VERSION",{cache:"no-store",signal:ctl.signal}); clearTimeout(t);
+    if(!r.ok) throw new Error("HTTP "+r.status);
+    const latest=(await r.text()).trim().replace(/^v/i,"");
+    if(isNewer(latest,PROTO_VERSION)){ showToast("Update available: v"+latest+" (Windows build in development)",4000); setTimeout(()=>window.open("https://github.com/Dompsk/Happybar/releases/tag/v"+latest,"_blank"),700); }
+    else showToast("You're up to date (prototype "+PROTO_VERSION+")",3000);
+  }catch(e){ showToast("Couldn't check for updates — retry",3500); }
+});
+// Environment badge
+(async()=>{
+  const ua=navigator.userAgent||"";
+  let platform=/Windows/.test(ua)?"Windows":/Macintosh|Mac OS X/.test(ua)?"macOS":"Other"; let arch="?";
+  try{ const h=await navigator.userAgentData?.getHighEntropyValues(["architecture","platform"]); if(h?.architecture) arch=h.architecture; if(h?.platform) platform=h.platform; }catch(e){}
+  if(arch==="?" && /arm|aarch/i.test(ua)) arch="arm64";
+  if(arch==="?" && /x86_64|WOW64|Win64/i.test(ua)) arch="x86_64";
+  let chip=arch;
+  try{ const gl=document.createElement("canvas").getContext("webgl2")||document.createElement("canvas").getContext("webgl");
+    const dbg=gl?.getExtension("WEBGL_debug_renderer_info"); const renderer=dbg?String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)):"";
+    if(/Apple/.test(renderer)) chip="Apple Silicon"; else if(/Intel|Iris|UHD|HD Graphics/i.test(renderer)) chip="Intel";
+    else if(platform==="macOS") chip="macOS (chip unknown in browser)"; }catch(e){ if(platform==="macOS") chip="macOS (chip unknown in browser)"; }
+  const probe=document.createElement("div"); probe.style.cssText="position:absolute;visibility:hidden;padding-top:env(safe-area-inset-top,0px)"; document.body.appendChild(probe);
+  const safeTop=parseFloat(getComputedStyle(probe).paddingTop)||0; probe.remove();
+  const kind=platform==="Windows"?"Windows":safeTop>0?"MacBook (notch)":"Mac (no viewport notch)";
+  document.getElementById("envBadge").textContent="Environment: "+kind+" · "+chip+" · "+platform+" · "+innerWidth+"×"+innerHeight+" · safe-area top "+safeTop+"px";
+})();
+// Deep links for screenshots/recordings: ?toolbar (toolbar only) / ?open&pane=files (pinned section)
+// Applied after first paint: adding the classes during initial load can
+// leave Chrome stuck on a white frame (transition/compositor race).
+requestAnimationFrame(()=>setTimeout(()=>{ const qs=new URLSearchParams(location.search);
+  if(qs.has("pane")) openSection(qs.get("pane"),true);
+  else if(qs.has("toolbar")) showToolbar();
+  else if(qs.has("open")) openSection("youtube",true); },80));
+</script>
+</body></html>
