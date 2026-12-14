@@ -16,7 +16,7 @@ struct AirDropView: View {
         VStack(spacing: 12) {
             ZStack {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(h.isTargeted ? Color.accentColor.opacity(0.15) : Color.white.opacity(0.05))
+                    .fill(Color.clear)
                     .overlay(
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
                             .stroke(h.isTargeted ? Color.accentColor : Color.white.opacity(0.12),

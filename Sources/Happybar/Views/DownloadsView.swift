@@ -136,7 +136,11 @@ struct DownloadsView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.06)))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.clear))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(Color.white.opacity(0.08), lineWidth: 0.8)
+        )
     }
 
     private var filterChips: some View {
@@ -151,7 +155,7 @@ struct DownloadsView: View {
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
                         .background(
-                            Capsule().fill(state.filter == option ? Color.blue.opacity(0.35) : Color.white.opacity(0.06))
+                            Capsule().fill(state.filter == option ? Color.blue.opacity(0.35) : Color.clear)
                         )
                 }
                 .buttonStyle(.plain)
@@ -356,7 +360,7 @@ struct DownloadsView: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.05)))
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.clear))
         .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .onDrag { NSItemProvider(contentsOf: item.url) ?? NSItemProvider() }
         .onTapGesture { NSWorkspace.shared.open(item.url) }

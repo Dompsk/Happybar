@@ -31,7 +31,7 @@ struct ClipboardView: View {
                         .foregroundStyle(clipboard.isPaused ? .green : .white.opacity(0.65))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
-                        .background(Capsule().fill(Color.white.opacity(0.08)))
+                        .background(Capsule().fill(Color.clear))
                         .contentShape(Capsule())
                 }
                 .buttonStyle(NotchPressButtonStyle())
@@ -45,7 +45,7 @@ struct ClipboardView: View {
                             .foregroundStyle(.white.opacity(0.65))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
-                            .background(Capsule().fill(Color.white.opacity(0.08)))
+                            .background(Capsule().fill(Color.clear))
                             .contentShape(Capsule())
                     }
                     .buttonStyle(NotchPressButtonStyle())
@@ -88,7 +88,7 @@ struct ClipboardView: View {
                             .padding(.vertical, 7)
                             .background(
                                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    .fill(Color.white.opacity(feedback.copiedId == entry.id ? 0.14 : 0.05))
+                                    .fill(Color.clear)
                             )
                             .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                             .onTapGesture {

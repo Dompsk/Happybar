@@ -31,7 +31,7 @@ struct ShelfView: View {
                             .foregroundStyle(.white.opacity(0.65))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
-                            .background(Capsule().fill(Color.white.opacity(0.08)))
+                            .background(Capsule().fill(Color.clear))
                             .contentShape(Capsule())
                     }
                     .buttonStyle(NotchPressButtonStyle())
@@ -59,7 +59,7 @@ struct ShelfView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Color.white.opacity(dropState.isTargeted ? 0.12 : 0.04))
+                        .fill(Color.clear)
                         .overlay(
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
                                 .strokeBorder(
@@ -84,7 +84,7 @@ struct ShelfView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Color.white.opacity(dropState.isTargeted ? 0.1 : 0.03))
+                        .fill(Color.clear)
                         .overlay(
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
                                 .stroke(dropState.isTargeted ? Color.blue : Color.white.opacity(0.08), lineWidth: 1)
@@ -142,7 +142,7 @@ private struct ShelfItemCard: View {
                 }
             }
             .padding(8)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.06)))
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.clear))
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .onTapGesture {
                 if let url = item.url { NSWorkspace.shared.open(url) }
@@ -159,7 +159,7 @@ private struct ShelfItemCard: View {
                 Image(systemName: "xmark.circle.fill")
                     .font(.system(size: 13))
                     .foregroundStyle(.white.opacity(0.65))
-                    .background(Circle().fill(Color.black.opacity(0.7)))
+                    .background(Circle().fill(Color.clear))
             }
             .buttonStyle(.plain)
             .offset(x: 4, y: -4)

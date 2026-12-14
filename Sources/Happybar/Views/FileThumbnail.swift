@@ -134,7 +134,7 @@ struct FileThumbnail: View {
                 }
             } else {
                 RoundedRectangle(cornerRadius: size * 0.2, style: .continuous)
-                    .fill(Color.white.opacity(0.06))
+                    .fill(Color.clear)
                     .frame(width: size, height: size)
                     .overlay(
                         Image(systemName: item.isImage ? "photo" : "doc.fill")

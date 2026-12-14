@@ -63,7 +63,7 @@ struct FileListView: View {
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
                             .help("\(item.name) · \(DownloadDateText.string(from: item.modifiedDate))")
-                            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.05)))
+                            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.clear))
                             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                             .onDrag { NSItemProvider(contentsOf: item.url) ?? NSItemProvider() }
                             .onTapGesture { NSWorkspace.shared.open(item.url) }

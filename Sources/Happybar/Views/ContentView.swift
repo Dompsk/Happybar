@@ -163,10 +163,6 @@ struct ContentView: View {
                     )
             )
             .clipShape(currentShape)
-            .overlay(
-                currentShape
-                    .stroke(Color.white.opacity(appState.isExpanded ? 0.12 : 0.06), lineWidth: 0.8)
-            )
             .contentShape(currentShape)
             .onHover { hovering in
                 handleHover(hovering)
@@ -276,7 +272,7 @@ struct ContentView: View {
                         }
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
-                        .background(Capsule().fill(Color.white.opacity(0.06)))
+                        .background(Capsule().fill(Color.clear))
                     }
 
                     // Pin / Lock open button
@@ -396,7 +392,7 @@ private struct HeaderIconButton: View {
                 .frame(width: 26, height: 26)
                 .background(
                     Circle()
-                        .fill(Color.white.opacity(isActive ? 0.16 : (hoverState.isHovered ? 0.12 : 0.06)))
+                        .fill(Color.clear)
                 )
                 .contentShape(Circle())
         }

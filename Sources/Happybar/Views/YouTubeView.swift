@@ -42,7 +42,7 @@ struct YouTubeView: View {
                             .animation(.spring(response: 0.25, dampingFraction: 0.75), value: artHover.isHovered)
                     } else {
                         RoundedRectangle(cornerRadius: 13, style: .continuous)
-                            .fill(Color.white.opacity(0.08))
+                            .fill(Color.clear)
                             .frame(width: 84, height: 84)
                             .overlay(
                                 Image(systemName: "play.circle.fill")
@@ -181,7 +181,7 @@ private struct MediaControlButton: View {
                 .frame(width: isPrimary ? 40 : 32, height: isPrimary ? 40 : 32)
                 .background(
                     Circle()
-                        .fill(isActive ? Color.blue.opacity(0.2) : Color.white.opacity(isPrimary ? (state.isHovered ? 0.22 : 0.14) : (state.isHovered ? 0.14 : 0.0)))
+                        .fill(Color.clear)
                 )
                 .contentShape(Circle())
                 .scaleEffect(state.isHovered ? 1.08 : 1.0)

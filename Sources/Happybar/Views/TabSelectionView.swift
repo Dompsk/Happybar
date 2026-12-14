@@ -2,7 +2,6 @@ import SwiftUI
 
 struct TabSelectionView: View {
     @StateObject private var coordinator = TabCoordinator.shared
-    @Namespace private var animation
 
     var body: some View {
         HStack(spacing: 4) {
@@ -15,7 +14,7 @@ struct TabSelectionView: View {
                         Image(systemName: tab.icon)
                             .font(.system(size: 12))
                         Text(tab.rawValue)
-                            .font(.system(size: 11, weight: .medium))
+                            .font(.system(size: 11, weight: coordinator.currentTab == tab ? .semibold : .medium))
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
@@ -23,17 +22,9 @@ struct TabSelectionView: View {
                     .contentShape(Capsule())
                 }
                 .buttonStyle(NotchPressButtonStyle())
-                .background {
-                    if coordinator.currentTab == tab {
-                        Capsule()
-                            .fill(Color.white.opacity(0.14))
-                            .matchedGeometryEffect(id: "tabCapsule", in: animation)
-                    }
-                }
             }
         }
         .animation(.spring(response: 0.25, dampingFraction: 0.8), value: coordinator.currentTab)
         .padding(4)
-        .background(Capsule().fill(Color.white.opacity(0.06)))
     }
 }

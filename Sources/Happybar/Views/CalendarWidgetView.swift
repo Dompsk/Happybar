@@ -51,7 +51,7 @@ struct CalendarWidgetView: View {
                             .frame(width: 28, height: 36)
                             .background(
                                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(isSelected ? Color.blue : (isToday ? Color.white.opacity(0.08) : Color.clear))
+                                    .fill(isSelected ? Color.blue : Color.clear)
                             )
                             .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                         }
@@ -82,7 +82,7 @@ struct CalendarWidgetView: View {
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.05)))
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.clear))
             } else if calManager.events.isEmpty {
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark.circle")
@@ -113,7 +113,7 @@ struct CalendarWidgetView: View {
                             }
                             .padding(.horizontal, 6)
                             .padding(.vertical, 3)
-                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(0.05)))
+                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.clear))
                         }
                     }
                 }
