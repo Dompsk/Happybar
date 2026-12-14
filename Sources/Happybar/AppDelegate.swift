@@ -35,6 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ensureAccessibilityTrust()
         observeScreenChanges()
         observeSettings()
+        TrackpadController.shared.startIfEnabled()
         installTerminationSignals()
         UpdateChecker.shared.checkForUpdates()
 
@@ -49,6 +50,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Stop the MediaRemote stream child process so it is not orphaned
         // (SIGTERM/kill loses the singleton deinit, leaving perl streamers behind).
         NowPlayingController.shared.shutdown()
+        KeepAwakeManager.shared.deactivate()
+        TrackpadController.shared.stop()
     }
 
     private var terminationSources: [DispatchSourceSignal] = []
@@ -386,5 +389,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func menuOpenSettings() { openSettings() }
-    @objc private func menuQuit() { NSApp.terminate(nil) }
+    @objc private func menuQuit() {
+        KeepAwakeManager.shared.deactivate()
+        NSApp.terminate(nil)
+    }
 }

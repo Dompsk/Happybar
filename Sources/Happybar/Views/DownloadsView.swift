@@ -284,30 +284,9 @@ struct DownloadsView: View {
                     spacing: 10
                 ) {
                     ForEach(filteredScreenshots) { item in
-                        VStack(spacing: 4) {
-                            FileThumbnail(item: item, size: 64)
-                            Text(item.name)
-                                .font(.system(size: 9))
-                                .foregroundStyle(.white.opacity(0.65))
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                                .frame(maxWidth: .infinity)
+                        ScreenshotCardView(item: item) {
+                            screenshots.refresh()
                         }
-                        .contentShape(Rectangle())
-                        .onDrag { NSItemProvider(contentsOf: item.url) ?? NSItemProvider() }
-                        .onTapGesture { NSWorkspace.shared.open(item.url) }
-                        .contextMenu {
-                            Button("Reveal in Finder") {
-                                NSWorkspace.shared.activateFileViewerSelecting([item.url])
-                            }
-                            Button("Copy Path") {
-                                let pasteboard = NSPasteboard.general
-                                pasteboard.clearContents()
-                                pasteboard.setString(item.url.path, forType: .string)
-                            }
-                        }
-                        .help("\(item.name) · \(DownloadDateText.string(from: item.modifiedDate))")
-                        .accessibilityLabel("\(item.name), \(DownloadDateText.string(from: item.modifiedDate))")
                     }
                 }
             }
@@ -372,6 +351,131 @@ struct DownloadsView: View {
                 let pasteboard = NSPasteboard.general
                 pasteboard.clearContents()
                 pasteboard.setString(item.url.path, forType: .string)
+            }
+            Button("Add to Shelf") {
+                ShelfStore.shared.add(urls: [item.url])
+            }
+            Divider()
+            Button("Move to Trash", role: .destructive) {
+                FileQuickActions.trashFile(at: item.url) {
+                    screenshots.refresh()
+                }
+            }
+        }
+        .help("\(item.name) · \(DownloadDateText.string(from: item.modifiedDate))")
+        .accessibilityLabel("\(item.name), \(DownloadDateText.string(from: item.modifiedDate))")
+    }
+}
+
+enum FileQuickActions {
+    @MainActor
+    static func copyImage(at url: URL) -> Bool {
+        guard let image = NSImage(contentsOf: url) else { return false }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.writeObjects([image])
+        SettingsManager.shared.performHaptic(.generic)
+        return true
+    }
+
+    @MainActor
+    static func trashFile(at url: URL, completion: () -> Void) {
+        do {
+            try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+            SettingsManager.shared.performHaptic(.generic)
+            completion()
+        } catch {
+            print("Failed to trash file: \(error)")
+        }
+    }
+}
+
+private final class ScreenshotCardState: ObservableObject {
+    @Published var isHovered = false
+    @Published var didCopy = false
+}
+
+private struct ScreenshotCardView: View {
+    let item: DownloadItem
+    let onTrashed: () -> Void
+    @StateObject private var card = ScreenshotCardState()
+
+    var body: some View {
+        VStack(spacing: 4) {
+            ZStack(alignment: .topTrailing) {
+                FileThumbnail(item: item, size: 64)
+
+                if card.isHovered || card.didCopy {
+                    HStack(spacing: 3) {
+                        Button {
+                            if FileQuickActions.copyImage(at: item.url) {
+                                card.didCopy = true
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) {
+                                    card.didCopy = false
+                                }
+                            }
+                        } label: {
+                            Image(systemName: card.didCopy ? "checkmark" : "doc.on.doc.fill")
+                                .font(.system(size: 8.5, weight: .bold))
+                                .foregroundStyle(card.didCopy ? .green : .white)
+                                .frame(width: 18, height: 18)
+                                .background(Circle().fill(Color.black.opacity(0.75)))
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(NotchPressButtonStyle())
+                        .help("Copy Image")
+
+                        Button {
+                            FileQuickActions.trashFile(at: item.url, completion: onTrashed)
+                        } label: {
+                            Image(systemName: "trash.fill")
+                                .font(.system(size: 8.5, weight: .bold))
+                                .foregroundStyle(.red.opacity(0.95))
+                                .frame(width: 18, height: 18)
+                                .background(Circle().fill(Color.black.opacity(0.75)))
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(NotchPressButtonStyle())
+                        .help("Move to Trash")
+                    }
+                    .padding(3)
+                    .transition(.opacity)
+                }
+            }
+
+            Text(item.name)
+                .font(.system(size: 9))
+                .foregroundStyle(.white.opacity(0.65))
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(maxWidth: .infinity)
+        }
+        .contentShape(Rectangle())
+        .onHover { hovering in
+            withAnimation(.easeInOut(duration: 0.14)) {
+                card.isHovered = hovering
+            }
+        }
+        .onDrag { NSItemProvider(contentsOf: item.url) ?? NSItemProvider() }
+        .onTapGesture { NSWorkspace.shared.open(item.url) }
+        .contextMenu {
+            Button("Copy Image") {
+                _ = FileQuickActions.copyImage(at: item.url)
+            }
+            Button("Add to Shelf") {
+                ShelfStore.shared.add(urls: [item.url])
+            }
+            Button("Reveal in Finder") {
+                NSWorkspace.shared.activateFileViewerSelecting([item.url])
+            }
+            Button("Copy Path") {
+                let pasteboard = NSPasteboard.general
+                pasteboard.clearContents()
+                pasteboard.setString(item.url.path, forType: .string)
+            }
+            Divider()
+            Button("Move to Trash", role: .destructive) {
+                FileQuickActions.trashFile(at: item.url, completion: onTrashed)
             }
         }
         .help("\(item.name) · \(DownloadDateText.string(from: item.modifiedDate))")

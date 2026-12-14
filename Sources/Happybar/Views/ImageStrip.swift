@@ -45,12 +45,24 @@ struct ImageStrip: View {
                             .onDrag { NSItemProvider(contentsOf: item.url) ?? NSItemProvider() }
                             .onTapGesture { NSWorkspace.shared.open(item.url) }
                             .contextMenu {
+                                Button("Copy Image") {
+                                    _ = FileQuickActions.copyImage(at: item.url)
+                                }
+                                Button("Add to Shelf") {
+                                    ShelfStore.shared.add(urls: [item.url])
+                                }
                                 Button("Reveal in Finder") {
                                     NSWorkspace.shared.activateFileViewerSelecting([item.url])
                                 }
                                 Button("Copy Path") {
                                     NSPasteboard.general.clearContents()
                                     NSPasteboard.general.setString(item.url.path, forType: .string)
+                                }
+                                Divider()
+                                Button("Move to Trash", role: .destructive) {
+                                    FileQuickActions.trashFile(at: item.url) {
+                                        DownloadsMonitor.shared.refresh()
+                                    }
                                 }
                             }
                         }

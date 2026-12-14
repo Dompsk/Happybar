@@ -15,12 +15,15 @@ final class HoverHolder: ObservableObject {
 
 struct ContentView: View {
     @AppStorage("downloadsBadgeCount") private var downloadsBadgeCount: Int = 0
+    @AppStorage("youtubeShowCalendar") private var youtubeShowCalendar: Bool = true
     @StateObject private var appState = AppState.shared
     @StateObject private var hover = HoverHolder()
     @StateObject private var coordinator = TabCoordinator.shared
     @StateObject private var np = NowPlayingController.shared
     @StateObject private var settings = SettingsManager.shared
     @StateObject private var battery = BatteryMonitor.shared
+    @StateObject private var btBattery = BluetoothBatteryMonitor.shared
+    @StateObject private var keepAwake = KeepAwakeManager.shared
 
     var openSettingsAction: () -> Void = {}
 
@@ -44,7 +47,10 @@ struct ContentView: View {
         if appState.isExpanded {
             switch coordinator.currentTab {
             case .files: return 740
-            case .youtube: return 710
+            case .youtube:
+                // Narrow the panel when the calendar widget is collapsed so the
+                // media area fits snugly; widen again (with the calendar) when shown.
+                return youtubeShowCalendar ? 710 : 490
             default: return 660
             }
         }
@@ -73,7 +79,8 @@ struct ContentView: View {
             switch coordinator.currentTab {
             case .files: base = 440
             case .clipboard: base = 290
-            default: base = 215
+            case .youtube: base = youtubeShowCalendar ? 192 : 170
+            default: base = 205
             }
             return base + extraTop
         }
@@ -163,12 +170,19 @@ struct ContentView: View {
                     )
             )
             .clipShape(currentShape)
+            .shadow(
+                color: .black.opacity(appState.isExpanded ? 0.90 : 0.55),
+                radius: appState.isExpanded ? 40 : 14,
+                x: 0,
+                y: appState.isExpanded ? 16 : 4
+            )
             .contentShape(currentShape)
             .onHover { hovering in
                 handleHover(hovering)
             }
             .animation(notchAnimation, value: appState.isExpanded)
             .animation(.spring(response: 0.36, dampingFraction: 0.82), value: coordinator.currentTab)
+            .animation(.spring(response: 0.36, dampingFraction: 0.82), value: youtubeShowCalendar)
             .animation(.spring(response: 0.38, dampingFraction: 0.82), value: showLiveActivity)
             .animation(.spring(response: 0.38, dampingFraction: 0.82), value: appState.isSneakPeekVisible)
         }
@@ -254,25 +268,50 @@ struct ContentView: View {
     private var expandedContent: some View {
         VStack(alignment: .leading, spacing: 10) {
             // Header bar with tabs and quick commands (Pin, Settings)
-            HStack(spacing: 10) {
-                TabSelectionView()
+            HStack(spacing: 8) {
+                TabSelectionView(compact: coordinator.currentTab == .youtube && !youtubeShowCalendar)
 
-                Spacer()
+                Spacer(minLength: 4)
 
-                HStack(spacing: 6) {
-                    // Battery pill
-                    if settings.showBatteryInHeader && battery.hasBattery {
+                HStack(spacing: 4) {
+                    // Bluetooth / AirPods battery pill (when connected)
+                    if settings.showBatteryInHeader, let bt = btBattery.primaryDevice {
                         HStack(spacing: 3) {
-                            Image(systemName: battery.isCharging ? "battery.100.bolt" : "battery.100")
-                                .font(.system(size: 11))
-                                .foregroundStyle(battery.isCharging ? .green : (battery.percentage <= 20 ? .red : .white.opacity(0.75)))
+                            Image(systemName: bt.symbolName)
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(bt.percentage <= 20 ? .red : .white.opacity(0.8))
+                            Text("\(bt.percentage)%")
+                                .font(.system(size: 10, weight: .medium, design: .rounded))
+                                .foregroundStyle(.white.opacity(0.7))
+                                .contentTransition(.numericText())
+                        }
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 3)
+                        .help("\(bt.name): \(bt.percentage)%")
+                    }
+
+                    // Battery pill (dynamic level & color across 20/40/60/80/100%)
+                    if settings.showBatteryInHeader && battery.hasBattery {
+                        HStack(spacing: 4) {
+                            BatteryIconView(percentage: battery.percentage, isCharging: battery.isCharging)
                             Text("\(battery.percentage)%")
                                 .font(.system(size: 10, weight: .medium, design: .rounded))
-                                .foregroundStyle(.white.opacity(0.65))
+                                .foregroundStyle(.white.opacity(0.75))
+                                .contentTransition(.numericText())
                         }
-                        .padding(.horizontal, 7)
+                        .padding(.horizontal, 5)
                         .padding(.vertical, 3)
                         .background(Capsule().fill(Color.clear))
+                    }
+
+                    // Keep Awake (Caffeinate) coffee cup toggle
+                    HeaderIconButton(
+                        systemName: keepAwake.isActive ? "cup.and.saucer.fill" : "cup.and.saucer",
+                        isActive: keepAwake.isActive,
+                        activeColor: .orange,
+                        helpText: keepAwake.isActive ? "Keep Awake: ON (Click to allow sleep)" : "Keep Awake: OFF (Prevent display sleep)"
+                    ) {
+                        keepAwake.toggle()
                     }
 
                     // Pin / Lock open button
@@ -316,7 +355,7 @@ struct ContentView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .padding(.horizontal, 32)
-            .padding(.bottom, 16)
+            .padding(.bottom, 12)
         }
     }
 
@@ -376,9 +415,72 @@ private final class ButtonHoverState: ObservableObject {
     @Published var isHovered = false
 }
 
+private struct BatteryIconView: View {
+    let percentage: Int
+    let isCharging: Bool
+
+    private var clampedLevel: Int {
+        max(0, min(100, percentage))
+    }
+
+    // 5-tier fill fraction (20%, 40%, 60%, 80%, 100%) so each level looks clearly distinct
+    private var fillFraction: CGFloat {
+        switch clampedLevel {
+        case ...5: return 0.08
+        case 6...25: return 0.20
+        case 26...45: return 0.40
+        case 46...65: return 0.60
+        case 66...85: return 0.80
+        default: return 1.0
+        }
+    }
+
+    private var fillColor: Color {
+        if isCharging { return .green }
+        switch clampedLevel {
+        case ...20: return .red
+        case 21...40: return .orange
+        case 41...60: return .yellow
+        case 61...80: return Color(red: 0.45, green: 0.88, blue: 0.55)
+        default: return .green
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 1) {
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                    .stroke(Color.white.opacity(0.5), lineWidth: 1)
+                    .frame(width: 20, height: 10)
+
+                RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                    .fill(fillColor)
+                    .frame(width: max(2, 16 * fillFraction), height: 6)
+                    .padding(.leading, 2)
+                    .animation(.easeInOut(duration: 0.25), value: fillFraction)
+
+                if isCharging {
+                    Image(systemName: "bolt.fill")
+                        .font(.system(size: 7, weight: .black))
+                        .foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.75), radius: 1, x: 0, y: 0)
+                        .frame(width: 20, height: 10)
+                }
+            }
+
+            // Battery positive terminal nub
+            RoundedRectangle(cornerRadius: 0.8, style: .continuous)
+                .fill(Color.white.opacity(0.5))
+                .frame(width: 1.6, height: 4)
+        }
+        .accessibilityLabel("Battery \(clampedLevel) percent\(isCharging ? ", charging" : "")")
+    }
+}
+
 private struct HeaderIconButton: View {
     let systemName: String
     let isActive: Bool
+    var activeColor: Color = .blue
     let helpText: String
     let action: () -> Void
 
@@ -388,7 +490,7 @@ private struct HeaderIconButton: View {
         Button(action: action) {
             Image(systemName: systemName)
                 .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(isActive ? .blue : .white.opacity(hoverState.isHovered ? 0.95 : 0.6))
+                .foregroundStyle(isActive ? activeColor : .white.opacity(hoverState.isHovered ? 0.95 : 0.6))
                 .frame(width: 26, height: 26)
                 .background(
                     Circle()

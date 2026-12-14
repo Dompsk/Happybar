@@ -5,6 +5,7 @@ import SwiftUI
 enum SettingsSection: String, CaseIterable, Identifiable {
     case general = "General"
     case media = "Media & Live"
+    case macbook = "MacBook"
     case shortcuts = "Shortcuts"
     case about = "About"
 
@@ -14,6 +15,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         switch self {
         case .general: return "slider.horizontal.3"
         case .media: return "waveform"
+        case .macbook: return "laptopcomputer"
         case .shortcuts: return "command"
         case .about: return "sparkles"
         }
@@ -23,6 +25,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         switch self {
         case .general: return .blue
         case .media: return .pink
+        case .macbook: return .green
         case .shortcuts: return .purple
         case .about: return .orange
         }
@@ -32,6 +35,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         switch self {
         case .general: return "Notch behavior, timing, and startup"
         case .media: return "YouTube Live Activity, sneak peek & visualizer"
+        case .macbook: return "Trackpad edge slide, keyboard light & corner actions"
         case .shortcuts: return "Global hotkeys and quick commands"
         case .about: return "Version info and maintenance"
         }
@@ -52,10 +56,52 @@ private final class DeviceCheckState: ObservableObject {
     }
 }
 
+@MainActor
+private final class AccessibilityStatusMonitor: ObservableObject {
+    @Published var isTrusted: Bool = AXIsProcessTrusted()
+    private var timer: Timer?
+
+    init() {
+        startPollingIfNeeded()
+    }
+
+    func refresh() {
+        let nowTrusted = AXIsProcessTrusted()
+        if nowTrusted != isTrusted {
+            withAnimation(.easeInOut(duration: 0.25)) {
+                isTrusted = nowTrusted
+            }
+        }
+        if nowTrusted {
+            stopPolling()
+        } else {
+            startPollingIfNeeded()
+        }
+    }
+
+    private func startPollingIfNeeded() {
+        guard !isTrusted, timer == nil else { return }
+        let t = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.refresh()
+            }
+        }
+        t.tolerance = 0.25
+        timer = t
+    }
+
+    private func stopPolling() {
+        timer?.invalidate()
+        timer = nil
+    }
+}
+
 struct SettingsView: View {
     @StateObject private var settings = SettingsManager.shared
     @StateObject private var nav = SettingsNavState()
     @StateObject private var deviceCheck = DeviceCheckState()
+    @StateObject private var trackpad = TrackpadController.shared
+    @StateObject private var axStatus = AccessibilityStatusMonitor()
 
     var body: some View {
         HStack(spacing: 0) {
@@ -161,6 +207,8 @@ struct SettingsView: View {
                     generalContent
                 case .media:
                     mediaContent
+                case .macbook:
+                    macbookContent
                 case .shortcuts:
                     shortcutsContent
                 case .about:
@@ -298,6 +346,221 @@ struct SettingsView: View {
         }
     }
 
+    // MARK: - MacBook (Trackpad Edge Slide & Hardware Controls)
+
+    private var macbookContent: some View {
+        VStack(spacing: 14) {
+            if !axStatus.isTrusted {
+                SettingsCard(title: "Accessibility Required") {
+                    HStack(spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("ต้องอนุญาตสิทธิ์ Accessibility ให้ Happybar ก่อน")
+                                .font(.system(size: 12.5, weight: .semibold))
+                            Text("ระบบต้องการสิทธิ์นี้เพื่อปรับแสง/เสียง/ไฟคีย์บอร์ดจากการเลื่อนขอบ Trackpad (หากเคยเปิดไว้แล้วให้ลบแล้วเพิ่มใหม่หลังอัปเดต)")
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Open Settings") {
+                            let options = ["AXTrustedCheckOptionPrompt" as CFString: true] as CFDictionary
+                            _ = AXIsProcessTrustedWithOptions(options)
+                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                                NSWorkspace.shared.open(url)
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    }
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+
+            // Visual interactive StageView from MacbookHub (Brightness / Keyboard Light / Volume)
+            StageView(levelStore: trackpad.levelStore)
+                .onAppear {
+                    trackpad.levelStore.refresh()
+                    axStatus.refresh()
+                }
+
+            SettingsCard(title: "Trackpad Edge Gestures (MacbookHub)") {
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text("Enable Trackpad Gestures")
+                                .font(.system(size: 13, weight: .medium))
+                            Circle()
+                                .fill(trackpad.isRunning ? Color.green : Color.gray.opacity(0.5))
+                                .frame(width: 7, height: 7)
+                            Text(trackpad.isRunning ? "Active" : "Off")
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(trackpad.isRunning ? .green : .secondary)
+                        }
+                        Text("Slide along MacBook trackpad edges for Brightness, Volume, Keyboard Backlight & Media")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Toggle("", isOn: $trackpad.isEnabled)
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                }
+            }
+
+            SettingsCard(title: "Trackpad Edges") {
+                ToggleRow(
+                    title: trackpad.swapSides ? "Left Edge → Volume" : "Left Edge → Brightness",
+                    subtitle: "Slide finger up/down along the left edge",
+                    isOn: $trackpad.leftEdgeEnabled
+                )
+                Divider().opacity(0.35)
+                ToggleRow(
+                    title: trackpad.swapSides ? "Right Edge → Brightness" : "Right Edge → Volume",
+                    subtitle: "Slide finger up/down along the right edge",
+                    isOn: $trackpad.rightEdgeEnabled
+                )
+                Divider().opacity(0.35)
+                ToggleRow(
+                    title: "Top Edge → Keyboard Backlight",
+                    subtitle: "Slide finger left/right along the top edge",
+                    isOn: $trackpad.topEdgeEnabled
+                )
+                Divider().opacity(0.35)
+                ToggleRow(
+                    title: "Bottom Edge → Next / Prev Track",
+                    subtitle: "Swipe left/right along the bottom edge",
+                    isOn: $trackpad.bottomEdgeEnabled
+                )
+                Divider().opacity(0.35)
+                ToggleRow(
+                    title: "Bottom Center Double-Tap → Play / Pause",
+                    subtitle: "Double-tap the middle of the bottom edge",
+                    isOn: $trackpad.bottomCentrePlayPause
+                )
+                Divider().opacity(0.35)
+                ToggleRow(
+                    title: "Swap Left & Right Sides",
+                    subtitle: "Switch Brightness and Volume edges",
+                    isOn: $trackpad.swapSides
+                )
+            }
+            .disabled(!trackpad.isEnabled)
+            .opacity(trackpad.isEnabled ? 1.0 : 0.45)
+
+            SettingsCard(title: "Feel & Precision") {
+                SliderRow(
+                    title: "Slide sensitivity",
+                    valueText: String(format: "%.1fx", trackpad.sensitivity),
+                    value: $trackpad.sensitivity,
+                    range: 0.4...2.0,
+                    step: 0.1
+                )
+                Divider().opacity(0.35)
+                SliderRow(
+                    title: "Edge zone width",
+                    valueText: "\(Int(round(trackpad.edgeWidth * 100)))%",
+                    value: $trackpad.edgeWidth,
+                    range: 0.03...0.10,
+                    step: 0.01
+                )
+                Divider().opacity(0.35)
+                HStack {
+                    Text("Trackpad haptic ticks")
+                        .font(.system(size: 13, weight: .medium))
+                    Spacer()
+                    Picker("", selection: $trackpad.haptics) {
+                        ForEach(HapticStrength.allCases) { level in
+                            Text(level.label).tag(level)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 210)
+                }
+                Divider().opacity(0.35)
+                ToggleRow(
+                    title: "Freeze cursor while sliding",
+                    subtitle: "Keep pointer in place during edge slide (requires Accessibility)",
+                    isOn: $trackpad.pointerHold
+                )
+                Divider().opacity(0.35)
+                ToggleRow(
+                    title: "Precise fine steps (¼ step)",
+                    subtitle: "Always use Shift+Option fine adjustments",
+                    isOn: $trackpad.preciseSliding
+                )
+                Divider().opacity(0.35)
+                ToggleRow(
+                    title: "Require Fn or Option key",
+                    subtitle: "Prevent accidental edge slides while typing",
+                    isOn: $trackpad.requireModifier
+                )
+            }
+            .disabled(!trackpad.isEnabled)
+            .opacity(trackpad.isEnabled ? 1.0 : 0.45)
+
+            SettingsCard(title: "Corner Double-Tap Actions") {
+                cornerPickerRow("Top-Left Corner", corner: .topLeft)
+                Divider().opacity(0.35)
+                cornerPickerRow("Top-Right Corner", corner: .topRight)
+                Divider().opacity(0.35)
+                cornerPickerRow("Bottom-Left Corner", corner: .bottomLeft)
+                Divider().opacity(0.35)
+                cornerPickerRow("Bottom-Right Corner", corner: .bottomRight)
+            }
+            .disabled(!trackpad.isEnabled)
+            .opacity(trackpad.isEnabled ? 1.0 : 0.45)
+        }
+    }
+
+    private func quickHardwareControl(icon: String, label: String, onDown: @escaping () -> Void, onUp: @escaping () -> Void) -> some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 5) {
+                Image(systemName: icon)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                Text(label)
+                    .font(.system(size: 11, weight: .medium))
+            }
+            HStack(spacing: 6) {
+                Button(action: onDown) {
+                    Image(systemName: "minus")
+                        .font(.system(size: 11, weight: .bold))
+                        .frame(width: 32, height: 24)
+                }
+                .buttonStyle(.bordered)
+                Button(action: onUp) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 11, weight: .bold))
+                        .frame(width: 32, height: 24)
+                }
+                .buttonStyle(.bordered)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.04)))
+    }
+
+    private func cornerPickerRow(_ title: String, corner: Corner) -> some View {
+        HStack {
+            Text(title)
+                .font(.system(size: 12.5, weight: .medium))
+            Spacer()
+            Picker("", selection: Binding(
+                get: { trackpad.cornerAction(for: corner) },
+                set: { trackpad.setCornerAction($0, for: corner) }
+            )) {
+                ForEach(CornerAction.allCases) { action in
+                    Text(action.label).tag(action)
+                }
+            }
+            .labelsHidden()
+            .frame(width: 190)
+        }
+    }
+
     // MARK: - Shortcuts
 
     private var shortcutsContent: some View {
@@ -315,7 +578,7 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Accessibility")
                             .font(.system(size: 13, weight: .medium))
-                        Text(AXIsProcessTrusted() ? "Granted — global shortcuts can be used from other apps." : "Not granted — open System Settings to enable global shortcuts.")
+                        Text(axStatus.isTrusted ? "Granted — global shortcuts can be used from other apps." : "Not granted — open System Settings to enable global shortcuts.")
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                     }

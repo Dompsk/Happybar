@@ -18,6 +18,7 @@ final class ScreenshotsMonitor: ObservableObject {
     private var watcherSource: DispatchSourceFileSystemObject?
     private var watchedFolderURL: URL?
     private var debounceTask: Task<Void, Never>?
+    private var settleTask: Task<Void, Never>?
     private var fallbackTimer: Timer?
     /// Incremented per refresh; only the newest scan result is applied so a
     /// slow older scan cannot overwrite fresher state.
@@ -83,6 +84,13 @@ final class ScreenshotsMonitor: ObservableObject {
             guard !Task.isCancelled else { return }
             self?.refresh()
         }
+        // Follow-up settle scan catches large Retina PNGs/MOVs that finish flushing shortly after rename
+        settleTask?.cancel()
+        settleTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(1200))
+            guard !Task.isCancelled else { return }
+            self?.refresh()
+        }
     }
 
     func refresh() {
@@ -129,13 +137,14 @@ final class ScreenshotsMonitor: ObservableObject {
         items.reserveCapacity(min(contents.count, ScreenshotDetection.defaultLimit))
         for url in contents where ScreenshotDetection.isScreenshot(url) || ScreenshotDetection.isScreenRecording(url) {
             guard let values = try? url.resourceValues(forKeys: keys),
-                  values.isDirectory != true else { continue }
+                  values.isDirectory != true,
+                  let fileSize = values.fileSize, fileSize > 0 else { continue }
             items.append(DownloadItem(
                 url: url,
                 name: url.lastPathComponent,
                 isImage: ScreenshotDetection.isScreenshot(url),
                 modifiedDate: values.contentModificationDate ?? .distantPast,
-                size: Int64(values.fileSize ?? 0)
+                size: Int64(fileSize)
             ))
         }
         return (ScreenshotDetection.latest(from: items),

@@ -1,108 +1,213 @@
 import SwiftUI
-import HappybarCore
 
-private final class CopiedFeedbackState: ObservableObject {
+private enum ClipboardFilter: String, CaseIterable, Identifiable {
+    case all = "All"
+    case pinned = "Pinned"
+    case images = "Images"
+
+    var id: String { rawValue }
+}
+
+private final class ClipboardUIState: ObservableObject {
     @Published var copiedId: UUID?
+    @Published var searchText: String = ""
+    @Published var filter: ClipboardFilter = .all
 }
 
 struct ClipboardView: View {
     @StateObject private var clipboard = ClipboardManager.shared
-    @StateObject private var feedback = CopiedFeedbackState()
+    @StateObject private var ui = ClipboardUIState()
+
+    private var filteredEntries: [ClipboardEntry] {
+        let query = ui.searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return clipboard.entries.filter { entry in
+            switch ui.filter {
+            case .all: break
+            case .pinned: if !entry.isPinned { return false }
+            case .images: if !entry.isImage { return false }
+            }
+            if query.isEmpty { return true }
+            if let text = entry.textValue {
+                return text.lowercased().contains(query)
+            }
+            return "image screenshot photo".contains(query)
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Clipboard History")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.9))
-                Text("\(clipboard.entries.count) items")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.white.opacity(0.45))
-                Spacer()
-                Button {
-                    if clipboard.isPaused {
-                        clipboard.resumeTracking()
-                    } else {
-                        clipboard.pauseTracking()
+            // Header: search bar + filter pills + clear
+            HStack(spacing: 8) {
+                HStack(spacing: 5) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.white.opacity(0.45))
+                    TextField("Search clipboard…", text: $ui.searchText)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.white)
+                    if !ui.searchText.isEmpty {
+                        Button {
+                            ui.searchText = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(.white.opacity(0.45))
+                        }
+                        .buttonStyle(.plain)
                     }
-                } label: {
-                    Text(clipboard.isPaused ? "Resume" : "Pause")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(clipboard.isPaused ? .green : .white.opacity(0.65))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Capsule().fill(Color.clear))
-                        .contentShape(Capsule())
                 }
-                .buttonStyle(NotchPressButtonStyle())
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.white.opacity(0.08)))
+                .frame(maxWidth: 220)
 
-                if !clipboard.entries.isEmpty {
+                HStack(spacing: 3) {
+                    ForEach(ClipboardFilter.allCases) { f in
+                        Button {
+                            ui.filter = f
+                        } label: {
+                            Text(f.rawValue)
+                                .font(.system(size: 10, weight: ui.filter == f ? .semibold : .medium))
+                                .foregroundStyle(ui.filter == f ? .white : .white.opacity(0.5))
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(
+                                    Capsule().fill(ui.filter == f ? Color.white.opacity(0.16) : Color.clear)
+                                )
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                Spacer()
+
+                if clipboard.entries.contains(where: { !$0.isPinned }) {
                     Button {
-                        clipboard.clear()
+                        clipboard.clearUnpinned()
                     } label: {
                         Text("Clear")
-                            .font(.system(size: 10.5, weight: .medium))
+                            .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(.white.opacity(0.65))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
-                            .background(Capsule().fill(Color.clear))
+                            .background(Capsule().fill(Color.white.opacity(0.08)))
                             .contentShape(Capsule())
                     }
                     .buttonStyle(NotchPressButtonStyle())
+                    .help("Clear unpinned items")
                 }
             }
 
-            if clipboard.entries.isEmpty {
+            if filteredEntries.isEmpty {
                 VStack(spacing: 6) {
-                    Image(systemName: clipboard.isPaused ? "pause.circle" : "doc.on.clipboard")
-                        .font(.system(size: 24))
+                    Image(systemName: ui.filter == .images ? "photo.on.rectangle" : "doc.on.clipboard")
+                        .font(.system(size: 22))
                         .foregroundStyle(.white.opacity(0.35))
-                    Text(clipboard.isPaused ? "Tracking paused" : "No copied text yet")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.white.opacity(0.6))
+                    Text(ui.searchText.isEmpty ? "No clipboard items yet" : "No matching items")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.white.opacity(0.55))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
                     VStack(spacing: 5) {
-                        ForEach(clipboard.entries) { entry in
-                            HStack(spacing: 10) {
-                                Image(systemName: feedback.copiedId == entry.id ? "checkmark.circle.fill" : "doc.on.doc")
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(feedback.copiedId == entry.id ? .green : .white.opacity(0.5))
-                                    .frame(width: 18)
-
-                                Text(entry.text.replacingOccurrences(of: "\n", with: " "))
-                                    .font(.system(size: 11.5))
-                                    .foregroundStyle(.white.opacity(0.9))
-                                    .lineLimit(1)
-                                    .truncationMode(.tail)
-
-                                Spacer()
-
-                                Text(timeAgo(entry.date))
-                                    .font(.system(size: 9.5))
-                                    .foregroundStyle(.white.opacity(0.4))
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 7)
-                            .background(
-                                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    .fill(Color.clear)
-                            )
-                            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                            .onTapGesture {
-                                clipboard.copy(entry)
-                                feedback.copiedId = entry.id
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-                                    if feedback.copiedId == entry.id {
-                                        feedback.copiedId = nil
-                                    }
-                                }
-                            }
+                        ForEach(filteredEntries) { entry in
+                            clipboardRow(entry)
                         }
                     }
                     .padding(.vertical, 2)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func clipboardRow(_ entry: ClipboardEntry) -> some View {
+        let isCopied = ui.copiedId == entry.id
+        HStack(spacing: 10) {
+            if let thumb = entry.thumbnail {
+                Image(nsImage: thumb)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 34, height: 26)
+                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .stroke(Color.white.opacity(0.14), lineWidth: 0.6)
+                    )
+            } else {
+                Image(systemName: isCopied ? "checkmark.circle.fill" : (entry.isPinned ? "pin.fill" : "doc.on.doc"))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(isCopied ? .green : (entry.isPinned ? .orange : .white.opacity(0.5)))
+                    .frame(width: 18)
+            }
+
+            if let text = entry.textValue {
+                Text(text.replacingOccurrences(of: "\n", with: " "))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.white.opacity(0.92))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            } else {
+                HStack(spacing: 5) {
+                    Text(isCopied ? "Copied image!" : "Image")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(isCopied ? .green : .white.opacity(0.9))
+                    if let thumb = entry.thumbnail {
+                        Text("\(Int(thumb.size.width))×\(Int(thumb.size.height))")
+                            .font(.system(size: 9.5, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.4))
+                    }
+                }
+            }
+
+            Spacer(minLength: 6)
+
+            Text(timeAgo(entry.date))
+                .font(.system(size: 9.5))
+                .foregroundStyle(.white.opacity(0.38))
+
+            // Pin / Unpin button
+            Button {
+                clipboard.togglePin(entry)
+            } label: {
+                Image(systemName: entry.isPinned ? "pin.fill" : "pin")
+                    .font(.system(size: 10))
+                    .foregroundStyle(entry.isPinned ? .orange : .white.opacity(0.4))
+                    .frame(width: 20, height: 20)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help(entry.isPinned ? "Unpin" : "Pin snippet")
+
+            // Remove button
+            Button {
+                clipboard.remove(entry)
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.35))
+                    .frame(width: 18, height: 18)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help("Remove")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(Color.white.opacity(isCopied ? 0.14 : (entry.isPinned ? 0.08 : 0.05)))
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .onTapGesture {
+            clipboard.copy(entry)
+            ui.copiedId = entry.id
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                if ui.copiedId == entry.id {
+                    ui.copiedId = nil
                 }
             }
         }

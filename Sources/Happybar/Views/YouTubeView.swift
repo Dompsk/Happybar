@@ -10,6 +10,7 @@ struct YouTubeView: View {
     @StateObject private var settings = SettingsManager.shared
     @StateObject private var artHover = MediaHoverState()
     @StateObject private var miniPlayer = MiniPlayerManager.shared
+    @AppStorage("youtubeShowCalendar") private var showCalendar: Bool = true
 
     var body: some View {
         HStack(spacing: 16) {
@@ -126,6 +127,18 @@ struct YouTubeView: View {
                         Spacer(minLength: 4)
 
                         MediaControlButton(
+                            systemName: showCalendar ? "calendar" : "calendar.badge.plus",
+                            size: 13,
+                            isActive: showCalendar
+                        ) {
+                            SettingsManager.shared.performHaptic(.alignment)
+                            withAnimation(.spring(response: 0.30, dampingFraction: 0.82)) {
+                                showCalendar.toggle()
+                            }
+                        }
+                        .help(showCalendar ? "Hide calendar" : "Show calendar")
+
+                        MediaControlButton(
                             systemName: miniPlayer.isOpen ? "pip.exit" : "pip.enter",
                             size: 13.5,
                             isActive: miniPlayer.isOpen
@@ -140,15 +153,20 @@ struct YouTubeView: View {
             }
             .frame(maxWidth: .infinity)
 
-            // Subtle vertical divider
-            Rectangle()
-                .fill(Color.white.opacity(0.1))
-                .frame(width: 1)
-                .padding(.vertical, 6)
+            // Subtle vertical divider (only when calendar is shown)
+            if showCalendar {
+                Rectangle()
+                    .fill(Color.white.opacity(0.1))
+                    .frame(width: 1)
+                    .padding(.vertical, 6)
+            }
 
-            // Right: boringNotch-style Calendar Widget
-            CalendarWidgetView()
-                .frame(width: 230)
+            // Right: boringNotch-style Calendar Widget (collapsible via calendar button in controls)
+            if showCalendar {
+                CalendarWidgetView()
+                    .frame(width: 230)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
         }
         .padding(.horizontal, 4)
         .padding(.vertical, 4)

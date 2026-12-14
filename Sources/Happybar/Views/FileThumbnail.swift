@@ -50,7 +50,7 @@ final class ThumbnailLoader: ObservableObject {
     private static let videoExtensions: Set<String> = ["mov", "mp4", "m4v", "avi", "mkv", "webm"]
 
     func load(item: DownloadItem) {
-        let key = "\(item.url.path)|\(item.modifiedDate.timeIntervalSince1970)"
+        let key = "\(item.url.path)|\(item.modifiedDate.timeIntervalSince1970)|\(item.size)"
         if loadedKey == key, image != nil { return }
         loadedKey = key
 
@@ -62,7 +62,15 @@ final class ThumbnailLoader: ObservableObject {
         if item.isImage {
             let url = item.url
             Task.detached(priority: .userInitiated) {
-                let thumb = ThumbnailCache.downsampleImage(at: url, maxPixelSize: 128)
+                let delays: [UInt64] = [0, 350, 700, 1200]
+                var thumb: NSImage? = nil
+                for delayMs in delays {
+                    if delayMs > 0 {
+                        try? await Task.sleep(for: .milliseconds(delayMs))
+                    }
+                    thumb = ThumbnailCache.downsampleImage(at: url, maxPixelSize: 128)
+                    if thumb != nil { break }
+                }
                 await MainActor.run {
                     if let thumb {
                         ThumbnailCache.shared.setImage(thumb, forKey: key)
