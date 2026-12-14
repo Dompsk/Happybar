@@ -18,6 +18,9 @@ final class DownloadsMonitor: ObservableObject {
     private var debounceTask: Task<Void, Never>?
     private var fallbackTimer: Timer?
     private var started = false
+    /// Incremented per refresh; only the newest scan result is applied so a
+    /// slow older scan cannot overwrite fresher state.
+    private var refreshGeneration: UInt64 = 0
 
     private init() {}
 
@@ -75,9 +78,12 @@ final class DownloadsMonitor: ObservableObject {
     }
 
     func refresh() {
+        refreshGeneration &+= 1
+        let generation = refreshGeneration
         Task.detached(priority: .utility) {
             let (imgs, fls, error) = Self.scanDownloads()
             await MainActor.run {
+                guard generation == self.refreshGeneration else { return }
                 if self.recentImages != imgs {
                     self.recentImages = imgs
                 }

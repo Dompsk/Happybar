@@ -1,6 +1,9 @@
 import Combine
 import Foundation
+import os
 import SwiftUI
+
+private let diagLog = Logger(subsystem: "com.dompsk.happybar", category: "diag")
 
 enum AppTab: String, CaseIterable, Identifiable {
     case youtube = "YouTube"
@@ -25,6 +28,10 @@ enum AppTab: String, CaseIterable, Identifiable {
 @MainActor
 final class TabCoordinator: ObservableObject {
     static let shared = TabCoordinator()
-    @Published var currentTab: AppTab = .youtube
+    @Published var currentTab: AppTab = .youtube {
+        didSet {
+            diagLog.debug("TabCoordinator currentTab \(oldValue.rawValue, privacy: .public) -> \(self.currentTab.rawValue, privacy: .public)")
+        }
+    }
     private init() {}
 }

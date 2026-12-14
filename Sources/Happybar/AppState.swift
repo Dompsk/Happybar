@@ -1,6 +1,9 @@
 import Combine
 import Foundation
+import os
 import SwiftUI
+
+private let diagLog = Logger(subsystem: "com.dompsk.happybar", category: "diag")
 
 @MainActor
 final class AppState: ObservableObject {
@@ -10,28 +13,48 @@ final class AppState: ObservableObject {
     @Published var isPinned: Bool = false
     @Published var isSneakPeekVisible: Bool = false
 
+    /// Bumped on every explicit open/close request. Hover-scheduled work
+    /// captures the value when scheduled and aborts if it changed meanwhile,
+    /// so a delayed hover-close cannot kill a panel the user just opened
+    /// (or switched tabs on) via shortcut/click.
+    private(set) var intentGeneration: UInt64 = 0
+
     private var sneakPeekTask: Task<Void, Never>?
 
     private init() {}
 
     func open(haptic: Bool = true) {
+        intentGeneration &+= 1
+        diagLog.debug("AppState.open requested expanded=\(self.isExpanded, privacy: .public) pinned=\(self.isPinned, privacy: .public)")
         if !isExpanded {
             if haptic { SettingsManager.shared.performHaptic(.alignment) }
             isExpanded = true
             NowPlayingController.shared.refreshIfStale()
+            diagLog.debug("AppState.open -> expanded")
+        } else {
+            diagLog.debug("AppState.open no-op (already expanded)")
         }
     }
 
     func close(force: Bool = false, haptic: Bool = false) {
-        if isPinned && !force { return }
+        intentGeneration &+= 1
+        diagLog.debug("AppState.close requested force=\(force, privacy: .public) expanded=\(self.isExpanded, privacy: .public) pinned=\(self.isPinned, privacy: .public)")
+        if isPinned && !force {
+            diagLog.debug("AppState.close blocked by pin")
+            return
+        }
         if isExpanded {
             if haptic { SettingsManager.shared.performHaptic(.alignment) }
             isExpanded = false
             if force { isPinned = false }
+            diagLog.debug("AppState.close -> collapsed")
+        } else {
+            diagLog.debug("AppState.close no-op (already collapsed)")
         }
     }
 
     func toggle() {
+        diagLog.debug("AppState.toggle expanded=\(self.isExpanded, privacy: .public)")
         if isExpanded {
             close(force: true, haptic: true)
         } else {

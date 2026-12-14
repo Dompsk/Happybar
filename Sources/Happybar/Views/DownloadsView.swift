@@ -106,7 +106,12 @@ struct DownloadsView: View {
             }
             .frame(maxHeight: .infinity, alignment: .topLeading)
         }
-        .onAppear { monitor.startIfNeeded() }
+        .onAppear {
+            monitor.startIfNeeded()
+            // Always rescan on entry so a screenshot taken since the last
+            // visit is reflected even if its watcher event was missed.
+            screenshots.refresh()
+        }
     }
 
     // MARK: - Search & filters (full width)

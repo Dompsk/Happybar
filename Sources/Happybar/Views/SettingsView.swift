@@ -320,6 +320,13 @@ struct SettingsView: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
+                    Button("Request Permission") {
+                        // Key is kAXTrustedCheckOptionPrompt's value (global is
+                        // not concurrency-safe to reference under Swift 6).
+                        let options = ["AXTrustedCheckOptionPrompt" as CFString: true] as CFDictionary
+                        _ = AXIsProcessTrustedWithOptions(options)
+                    }
+                    .buttonStyle(.bordered)
                     Button("Open System Settings") {
                         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
                             NSWorkspace.shared.open(url)

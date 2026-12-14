@@ -1,8 +1,11 @@
 import AppKit
 import Combine
+import os
 import SwiftUI
 import UniformTypeIdentifiers
 import HappybarCore
+
+private let diagLog = Logger(subsystem: "com.dompsk.happybar", category: "diag")
 
 final class HoverHolder: ObservableObject {
     var openWork: DispatchWorkItem?
@@ -123,6 +126,7 @@ struct ContentView: View {
                     collapsedContent
                         .contentShape(Rectangle())
                         .onTapGesture {
+                            diagLog.debug("collapsed notch tapped")
                             appState.open(haptic: true)
                         }
                         .onDrop(of: [.fileURL], isTargeted: $hover.isDragTargeted) { providers in
@@ -323,13 +327,23 @@ struct ContentView: View {
     // MARK: - Hover Logic
 
     private func handleHover(_ hovering: Bool) {
+        diagLog.debug("handleHover hovering=\(hovering, privacy: .public) expanded=\(self.appState.isExpanded, privacy: .public) pinned=\(self.appState.isPinned, privacy: .public) openOnHover=\(self.settings.openOnHover, privacy: .public) tab=\(self.coordinator.currentTab.rawValue, privacy: .public) frontmost=\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "?", privacy: .public)")
         if hovering {
             hover.collapseWork?.cancel()
             hover.collapseWork = nil
 
-            guard settings.openOnHover, !appState.isExpanded else { return }
+            guard settings.openOnHover, !appState.isExpanded else {
+                diagLog.debug("handleHover(in) skip scheduling openWork")
+                return
+            }
             hover.openWork?.cancel()
+            let openToken = appState.intentGeneration
             let work = DispatchWorkItem {
+                guard appState.intentGeneration == openToken else {
+                    diagLog.debug("hover-open work aborted: intent changed since scheduling")
+                    return
+                }
+                diagLog.debug("hover-open work fired")
                 appState.open(haptic: true)
             }
             hover.openWork = work
@@ -342,9 +356,18 @@ struct ContentView: View {
             hover.openWork?.cancel()
             hover.openWork = nil
 
-            guard !appState.isPinned else { return }
+            guard !appState.isPinned else {
+                diagLog.debug("handleHover(out) pinned, skip scheduling collapseWork")
+                return
+            }
             hover.collapseWork?.cancel()
+            let closeToken = appState.intentGeneration
             let work = DispatchWorkItem {
+                guard appState.intentGeneration == closeToken else {
+                    diagLog.debug("hover-close work aborted: intent changed since scheduling")
+                    return
+                }
+                diagLog.debug("hover-close work fired")
                 appState.close(force: false, haptic: false)
             }
             hover.collapseWork = work

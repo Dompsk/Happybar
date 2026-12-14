@@ -1,6 +1,10 @@
 import AppKit
+import ApplicationServices
 import Combine
+import os
 import SwiftUI
+
+private let diagLog = Logger(subsystem: "com.dompsk.happybar", category: "diag")
 
 final class NotchPanel: NSPanel {
     override var canBecomeKey: Bool { true }
@@ -15,17 +19,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var cancellables = Set<AnyCancellable>()
     private var globalKeyMonitor: Any?
     private var localKeyMonitor: Any?
+    private var axPollTimer: Timer?
 
     // Fixed panel size large enough for expanded states so SwiftUI animates smoothly without AppKit frame jitter
     private let panelWidth: CGFloat = 800
     private let panelHeight: CGFloat = 490
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        diagLog.debug("launch AXtrusted=\(AXIsProcessTrusted(), privacy: .public) enableGlobalShortcut=\(SettingsManager.shared.enableGlobalShortcut, privacy: .public) openOnHover=\(SettingsManager.shared.openOnHover, privacy: .public) hoverOpenDelay=\(SettingsManager.shared.hoverOpenDelay, privacy: .public) hoverCloseDelay=\(SettingsManager.shared.hoverCloseDelay, privacy: .public) hideInFullscreen=\(SettingsManager.shared.hideInFullscreen, privacy: .public) notchUIMode=\(SettingsManager.shared.notchUIModeRaw, privacy: .public)")
         NSApp.setActivationPolicy(.accessory)
 
         setupNotchPanel()
         setupStatusItem()
         setupKeyboardMonitors()
+        ensureAccessibilityTrust()
         observeScreenChanges()
         observeSettings()
         installTerminationSignals()
@@ -235,6 +242,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Keyboard Shortcuts & Commands
 
+    /// Global keyboard shortcuts silently receive nothing until the process
+    /// is trusted for Accessibility. Unsigned/rebuilt binaries lose that
+    /// trust on every install, so prompt once at launch and poll until the
+    /// user grants it — then re-register the monitors, because event taps
+    /// created while untrusted stay silent even after trust is granted.
+    private func ensureAccessibilityTrust() {
+        guard !AXIsProcessTrusted() else { return }
+        diagLog.debug("Accessibility not trusted at launch; prompting user")
+        // Key is kAXTrustedCheckOptionPrompt's value, spelled out because the
+        // global itself is not concurrency-safe to reference under Swift 6.
+        let options = ["AXTrustedCheckOptionPrompt" as CFString: true] as CFDictionary
+        _ = AXIsProcessTrustedWithOptions(options)
+
+        axPollTimer?.invalidate()
+        let timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, AXIsProcessTrusted() else { return }
+                self.axPollTimer?.invalidate()
+                self.axPollTimer = nil
+                diagLog.debug("Accessibility granted after launch; re-registering keyboard monitors")
+                self.reregisterKeyboardMonitors()
+            }
+        }
+        timer.tolerance = 0.5
+        axPollTimer = timer
+    }
+
+    private func reregisterKeyboardMonitors() {
+        if let globalKeyMonitor {
+            NSEvent.removeMonitor(globalKeyMonitor)
+            self.globalKeyMonitor = nil
+        }
+        if let localKeyMonitor {
+            NSEvent.removeMonitor(localKeyMonitor)
+            self.localKeyMonitor = nil
+        }
+        setupKeyboardMonitors()
+    }
+
     private func setupKeyboardMonitors() {
         globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
             Task { @MainActor [weak self] in
@@ -253,8 +299,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @discardableResult
     private func handleKeyEvent(_ event: NSEvent, isGlobal: Bool) -> Bool {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        // Containment, not equality: Caps Lock / Shift / Fn add extra bits to
+        // `flags`, and an exact `flags == .option` match silently drops the
+        // shortcut whenever any of them happened to be active.
+        let optionShortcut = flags.contains(.option) && !flags.contains(.command) && !flags.contains(.control)
+        let commandShortcut = flags.contains(.command) && !flags.contains(.option) && !flags.contains(.control)
 
-        if SettingsManager.shared.enableGlobalShortcut && flags == .option {
+        if flags.contains(.option) || event.keyCode == 53 || (flags.contains(.command) && event.charactersIgnoringModifiers == ",") {
+            diagLog.debug("keyEvent candidate keyCode=\(event.keyCode, privacy: .public) flagsRaw=\(flags.rawValue, privacy: .public) isGlobal=\(isGlobal, privacy: .public) enableGlobalShortcut=\(SettingsManager.shared.enableGlobalShortcut, privacy: .public) expanded=\(AppState.shared.isExpanded, privacy: .public) tab=\(TabCoordinator.shared.currentTab.rawValue, privacy: .public) frontmost=\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "?", privacy: .public)")
+        }
+
+        if SettingsManager.shared.enableGlobalShortcut && optionShortcut {
             switch event.keyCode {
             case 49: // Option + Space -> Toggle Notch
                 AppState.shared.toggle()
@@ -285,7 +340,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         if !isGlobal {
-            if flags == .command && event.charactersIgnoringModifiers == "," {
+            if commandShortcut && event.charactersIgnoringModifiers == "," {
                 openSettings()
                 return true
             }

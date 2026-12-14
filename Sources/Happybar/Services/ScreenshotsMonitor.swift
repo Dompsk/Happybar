@@ -1,5 +1,8 @@
 import Foundation
+import os
 import HappybarCore
+
+private let diagLog = Logger(subsystem: "com.dompsk.happybar", category: "diag")
 
 /// Watches the macOS screenshot folder (⌘⇧3 locations, e.g. ~/Desktop or a
 /// custom folder from Screenshot settings) and publishes the latest 15 screenshots.
@@ -16,6 +19,9 @@ final class ScreenshotsMonitor: ObservableObject {
     private var watchedFolderURL: URL?
     private var debounceTask: Task<Void, Never>?
     private var fallbackTimer: Timer?
+    /// Incremented per refresh; only the newest scan result is applied so a
+    /// slow older scan cannot overwrite fresher state.
+    private var refreshGeneration: UInt64 = 0
 
     static var folderURL: URL {
         let desktop = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
@@ -25,6 +31,7 @@ final class ScreenshotsMonitor: ObservableObject {
     }
 
     private init() {
+        diagLog.debug("ScreenshotsMonitor init folder=\(Self.folderURL.path, privacy: .public)")
         refresh()
         startWatching()
         let timer = Timer.scheduledTimer(withTimeInterval: 30.0, repeats: true) { [weak self] _ in
@@ -47,7 +54,10 @@ final class ScreenshotsMonitor: ObservableObject {
         watchedFolderURL = nil
 
         let fd = open(folder.path, O_EVTONLY)
-        guard fd >= 0 else { return }
+        guard fd >= 0 else {
+            diagLog.debug("ScreenshotsMonitor watcher open FAILED folder=\(folder.path, privacy: .public)")
+            return
+        }
         folderDescriptor = fd
 
         let source = DispatchSource.makeFileSystemObjectSource(
@@ -62,9 +72,11 @@ final class ScreenshotsMonitor: ObservableObject {
         source.resume()
         watcherSource = source
         watchedFolderURL = folder
+        diagLog.debug("ScreenshotsMonitor watcher attached folder=\(folder.path, privacy: .public)")
     }
 
     private func scheduleRefresh() {
+        diagLog.debug("ScreenshotsMonitor watcher event -> debounce refresh")
         debounceTask?.cancel()
         debounceTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(250))
@@ -82,9 +94,16 @@ final class ScreenshotsMonitor: ObservableObject {
             startWatching()
         }
         let folder = Self.folderURL
+        refreshGeneration &+= 1
+        let generation = refreshGeneration
         Task.detached(priority: .utility) {
             let (items, recordings, error) = Self.scan(folder: folder)
             await MainActor.run {
+                guard generation == self.refreshGeneration else {
+                    diagLog.debug("ScreenshotsMonitor dropped stale scan generation=\(generation, privacy: .public) latest=\(self.refreshGeneration, privacy: .public)")
+                    return
+                }
+                diagLog.debug("ScreenshotsMonitor applied screenshots=\(items.count, privacy: .public) recordings=\(recordings.count, privacy: .public) newest=\(items.first?.name ?? "-", privacy: .public) error=\(error ?? "-", privacy: .public) folder=\(folder.path, privacy: .public)")
                 if self.recentScreenshots != items {
                     self.recentScreenshots = items
                 }
