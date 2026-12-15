@@ -76,9 +76,9 @@ open /Applications/Happybar.app
 | ปุ่ม | แท็บ | ทำอะไร |
 |------|------|--------|
 | `⌥ 1` | YouTube & Media | ควบคุมเพลง/วิดีโอ (Play/Pause, Next/Prev, progress bar) + Audio Visualizer |
-| `⌥ 2` | File Shelf | ลากไฟล์มา stash ไว้ แล้วลากออกได้ทุกเมื่อ |
-| `⌥ 3` | Clipboard History | ดู 20 snippets ที่คัดลอกล่าสุด คลิกเพื่อคัดลอกใหม่ |
-| `⌥ 4` | Recent Downloads | ดูไฟล์ดาวน์โหลดล่าสุดพร้อม thumbnail (ลากออกได้) |
+| `⌥ 2` | Recent Downloads | ดูไฟล์ดาวน์โหลดล่าสุดพร้อม thumbnail (ลากออกได้) |
+| `⌥ 3` | File Shelf | ลากไฟล์มา stash ไว้ แล้วลากออกได้ทุกเมื่อ |
+| `⌥ 4` | Clipboard History | ดู 20 snippets ที่คัดลอกล่าสุด คลิกเพื่อคัดลอกใหม่ |
 | `⌥ 5` | AirDrop | ลากไฟล์ลง notch เพื่อส่ง AirDrop ทันที |
 
 ### คีย์ลัดทั้งหมด
@@ -86,9 +86,9 @@ open /Applications/Happybar.app
 |----------|---------|
 | เปิด/ปิด Notch | `⌥ Space` |
 | YouTube & Media | `⌥ 1` |
-| File Shelf | `⌥ 2` |
-| Clipboard History | `⌥ 3` |
-| Recent Downloads | `⌥ 4` |
+| Recent Downloads | `⌥ 2` |
+| File Shelf | `⌥ 3` |
+| Clipboard History | `⌥ 4` |
 | AirDrop | `⌥ 5` |
 | เปิด Settings | `⌘ ,` |
 | ปิด Notch | `Esc` |

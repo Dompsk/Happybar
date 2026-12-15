@@ -57,9 +57,9 @@ open /Applications/Happybar.app
 | :--- | :--- |
 | Toggle Notch Open / Close | `⌥ Space` |
 | YouTube & Media | `⌥ 1` |
-| File Shelf | `⌥ 2` |
-| Clipboard History | `⌥ 3` |
-| Recent Downloads | `⌥ 4` |
+| Recent Downloads | `⌥ 2` |
+| File Shelf | `⌥ 3` |
+| Clipboard History | `⌥ 4` |
 | AirDrop | `⌥ 5` |
 | Open Settings | `⌘ ,` |
 | Close Notch | `Esc` |

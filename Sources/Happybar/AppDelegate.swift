@@ -170,9 +170,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let tabsMenu = NSMenu()
         tabsMenu.addItem(withTitle: "YouTube / Media (⌥1)", action: #selector(menuTabYouTube), keyEquivalent: "")
-        tabsMenu.addItem(withTitle: "File Shelf (⌥2)", action: #selector(menuTabShelf), keyEquivalent: "")
-        tabsMenu.addItem(withTitle: "Clipboard History (⌥3)", action: #selector(menuTabClipboard), keyEquivalent: "")
-        tabsMenu.addItem(withTitle: "Recent Files (⌥4)", action: #selector(menuTabFiles), keyEquivalent: "")
+        tabsMenu.addItem(withTitle: "Recent Files (⌥2)", action: #selector(menuTabFiles), keyEquivalent: "")
+        tabsMenu.addItem(withTitle: "File Shelf (⌥3)", action: #selector(menuTabShelf), keyEquivalent: "")
+        tabsMenu.addItem(withTitle: "Clipboard History (⌥4)", action: #selector(menuTabClipboard), keyEquivalent: "")
         tabsMenu.addItem(withTitle: "AirDrop (⌥5)", action: #selector(menuTabAirDrop), keyEquivalent: "")
         let tabsItem = NSMenuItem(title: "Switch Tab", action: nil, keyEquivalent: "")
         tabsItem.submenu = tabsMenu
@@ -321,16 +321,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 TabCoordinator.shared.currentTab = .youtube
                 AppState.shared.open(haptic: true)
                 return true
-            case 19: // Option + 2 -> Shelf
+            case 19: // Option + 2 -> Files
+                TabCoordinator.shared.currentTab = .files
+                AppState.shared.open(haptic: true)
+                return true
+            case 20: // Option + 3 -> Shelf
                 TabCoordinator.shared.currentTab = .shelf
                 AppState.shared.open(haptic: true)
                 return true
-            case 20: // Option + 3 -> Clipboard
+            case 21: // Option + 4 -> Clipboard
                 TabCoordinator.shared.currentTab = .clipboard
-                AppState.shared.open(haptic: true)
-                return true
-            case 21: // Option + 4 -> Files
-                TabCoordinator.shared.currentTab = .files
                 AppState.shared.open(haptic: true)
                 return true
             case 23: // Option + 5 -> AirDrop

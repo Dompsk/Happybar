@@ -601,9 +601,9 @@ struct SettingsView: View {
                 VStack(spacing: 6) {
                     ShortcutRow(title: "Toggle notch", keys: ["⌥", "Space"])
                     ShortcutRow(title: "YouTube & Media", keys: ["⌥", "1"])
-                    ShortcutRow(title: "File Shelf", keys: ["⌥", "2"])
-                    ShortcutRow(title: "Clipboard History", keys: ["⌥", "3"])
-                    ShortcutRow(title: "Recent Downloads", keys: ["⌥", "4"])
+                    ShortcutRow(title: "Recent Downloads", keys: ["⌥", "2"])
+                    ShortcutRow(title: "File Shelf", keys: ["⌥", "3"])
+                    ShortcutRow(title: "Clipboard History", keys: ["⌥", "4"])
                     ShortcutRow(title: "AirDrop", keys: ["⌥", "5"])
                     ShortcutRow(title: "Open Settings", keys: ["⌘", ","])
                     ShortcutRow(title: "Close Notch", keys: ["Esc"])
