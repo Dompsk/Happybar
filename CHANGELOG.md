@@ -53,8 +53,6 @@ All notable changes to Happybar are documented here. Versions are grouped by rel
     safe-area inset and hardware model
   - Shows model identifier, chip (Intel/Apple Silicon), architecture,
     macOS version and display size; Re-check button and Copy Report
-  - Windows prototype shows an equivalent environment badge
-    (Windows/macOS, architecture, viewport, safe-area notch detection)
 - Smoke test checklist (`docs/SMOKE_TEST.md`)
 - Development plan for non-notch Macs (`docs/NOTCHLESS_MAC_PLAN.md`)
 - Core logic tests (`Tests/HappybarCoreTests`)
@@ -86,7 +84,6 @@ All notable changes to Happybar are documented here. Versions are grouped by rel
 - Stream watchdog restarts a silent stream (2 min while a track is playing, 10 min when totally silent), and opening the panel refreshes a stale (>60s silent) stream immediately
 - Shelf deduplication now also matches unavailable records by last-known path, so re-adding a missing file no longer piles up duplicate unavailable entries
 - A not-yet-published update version is no longer kept in the update cache, so it cannot resurface as an available update on the next launch
-- Windows prototype panel scrolls instead of clipping when the browser window is short
 - Uninstall now targets the actual bundle location (not hard-coded `/Applications`), unregisters Launch at Login, deletes preferences/saved-state/caches via `defaults delete`, and shows an alert instead of failing silently if removal is denied
 - Update checker verifies the release zip exists (HEAD request) before offering an update, so a `VERSION` bump pushed before the release asset is uploaded shows “Update Coming Soon” instead of a broken download
 - Auto-update install now swaps safely: it stages a copy beside the target, moves the old app to a backup, swaps in, and only then deletes the backup — a failed install restores the original app

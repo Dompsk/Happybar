@@ -9,13 +9,10 @@ import Foundation
 ///   without a notch are classified correctly regardless of the machine.
 /// - Intel vs Apple Silicon comes from the machine architecture
 ///   (`hw.machine`: "x86_64" vs "arm64") and the CPU brand string.
-/// - This is a macOS binary, so `.windows` is never returned here; the
-///   Windows prototype (windows/prototype) has its own JS equivalent.
 enum DeviceKind: String {
     case macBookNotch = "MacBook (notch)"
     case macBookNoNotch = "MacBook (no notch)"
     case macDesktop = "Mac (desktop / external)"
-    case windows = "Windows"
     case unknown = "Unknown"
 }
 

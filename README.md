@@ -46,46 +46,6 @@ open /Applications/Happybar.app
 
 ---
 
-## Windows (in development)
-
-Happybar for Windows is a native WinUI 3 app with YouTube media controls, searchable recent files, a persistent file Shelf, and clipboard history. An interactive browser prototype is also available.
-
-### Try the prototype (any OS, incl. macOS)
-
-No build needed — just open the prototype page in a browser:
-
-```bash
-git clone https://github.com/dompsk/Happybar.git
-cd Happybar
-# Option A: open the file directly
-open windows/prototype/index.html        # macOS
-# Option B: serve locally (enables clipboard copy in the prototype)
-python3 -m http.server 8123 --directory windows/prototype
-# then visit http://localhost:8123/
-```
-
-Prototypes: `windows/prototype/index.html` (taskbar), `windows/prototype/sparkle.html` (sparkle handle), and `windows/prototype/sparkle-toolbar.html` (current design — hover the sparkle above the taskbar to pop a horizontal toolbar up, click an item to rise its section above the toolbar, `Esc` closes). Recorded demos are next to them as `demo*.mp4`.
-
-### Build & run the real app (Windows machine required)
-
-Prerequisites:
-
-- Windows 10 build 19041+ or Windows 11
-- .NET 8 SDK
-
-Then, in PowerShell:
-
-```powershell
-git clone https://github.com/dompsk/Happybar.git
-cd Happybar\windows\Happybar.Windows
-dotnet build -c Release -p:Platform=x64
-& ".\bin\x64\Release\net8.0-windows10.0.19041.0\Happybar.Windows.exe"
-```
-
-The current design is the **Sparkle Toolbar**: a small black-and-white sparkle resting entirely above the taskbar at its bottom-right corner (it never enters the taskbar itself). Hover it to pop a horizontal toolbar up (Now Playing · Files · Shelf · Clipboard · Updates), click an item to rise its section above the toolbar, and click it again or press `Esc` to collapse. `Alt+Space` toggles and `Alt+1–4` jump straight to a section. See [the Windows guide](windows/README.md) and [status](windows/STATUS.md) for usage, portable builds and test coverage.
-
----
-
 ## Usage & Keyboard Shortcuts
 
 - **Hover** your cursor over the top notch (or click it) to expand.

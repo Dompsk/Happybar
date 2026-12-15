@@ -49,7 +49,6 @@ reading as a charcoal rectangle floating on black.
 - Mini Player unchanged (video surface already black).
 - No setting/toggle: pure black becomes the single look. (A toggle option
   was considered and rejected as needless complexity.)
-- Windows app untouched.
 
 ## Verification
 
