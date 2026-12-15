@@ -17,6 +17,7 @@ let package = Package(
             dependencies: ["HappybarCore"],
             path: "Sources/Happybar"
 ),
+        .executableTarget(name: "HappybarActivity"),
         .testTarget(
             name: "HappybarCoreTests",
             dependencies: ["HappybarCore"],

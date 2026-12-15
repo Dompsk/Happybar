@@ -1,0 +1,178 @@
+import SwiftUI
+
+enum AIProvider: String, CaseIterable {
+    case claude, codex, opencode, gemini
+
+    var name: String {
+        switch self {
+        case .claude: "Claude"
+        case .codex: "Codex"
+        case .opencode: "OpenCode"
+        case .gemini: "Gemini"
+        }
+    }
+}
+
+struct AIActivity {
+    let provider: AIProvider
+    let session: String
+    let phase: String
+    let tool: String
+
+    var title: String {
+        switch phase {
+        case "done": "คิดเสร็จแล้ว"
+        case "interrupted": "หยุดทำงานแล้ว"
+        case "tool": toolDescription
+        default: "กำลังประมวลผลงาน"
+        }
+    }
+    private var toolDescription: String {
+        switch tool.lowercased().components(separatedBy: ".").last {
+        case "read", "read_file", "read_many_files": "กำลังอ่านไฟล์"
+        case "write", "edit", "write_file", "apply_patch", "replace": "กำลังแก้ไขไฟล์"
+        case "grep", "glob", "search", "search_file_content": "กำลังค้นหาในโปรเจกต์"
+        case "bash", "exec_command", "run_shell_command": "กำลังรันคำสั่ง"
+        case "websearch", "webfetch", "web_search", "google_web_search": "กำลังค้นข้อมูลออนไลน์"
+        case "exec": "กำลังเรียกใช้เครื่องมือ"
+        default: tool.isEmpty ? "กำลังใช้เครื่องมือ" : "กำลังใช้ \(tool)"
+        }
+    }
+
+}
+
+@MainActor
+final class AIActivityMonitor: ObservableObject {
+    static let shared = AIActivityMonitor()
+    private let settings = SettingsManager.shared
+    private var previewTask: Task<Void, Never>?
+    @Published private(set) var preview: AIActivity?
+    var visible: AIActivity? { preview ?? current }
+
+    func playPreview(_ provider: AIProvider) {
+        guard allows(provider) else { return }
+        previewTask?.cancel()
+        AppState.shared.close(force: true, haptic: false)
+        previewTask = Task {
+            for phase in ["start", "tool", "done"] {
+                guard !Task.isCancelled, allows(provider) else { return }
+                preview = AIActivity(provider: provider, session: "preview", phase: phase, tool: "read_file")
+                try? await Task.sleep(for: .seconds(1.5))
+            }
+            if !Task.isCancelled { preview = nil }
+        }
+    }
+
+    private func allows(_ provider: AIProvider) -> Bool {
+        settings.aiActivityEnabled && settings.showsAIProvider(provider)
+    }
+
+    func applyPreferences() {
+        pending.removeAll { !allows($0.provider) }
+        if let preview, !allows(preview.provider) {
+            previewTask?.cancel()
+            self.preview = nil
+        }
+        if let current, !allows(current.provider) {
+            timer?.cancel()
+            advance()
+        }
+    }
+
+    @Published private(set) var current: AIActivity?
+    @Published private var quotas: [String: (percent: Double, reset: Date)] = [:]
+    private var pending: [AIActivity] = []
+    private var timer: Task<Void, Never>?
+
+    private func key(_ provider: AIProvider, _ session: String) -> String {
+        provider.rawValue + "/" + session
+    }
+
+    var usedPercent: Int? {
+        guard preview == nil, let current, let q = quotas[key(current.provider, current.session)], q.reset > Date() else { return nil }
+        return Int(q.percent.rounded())
+    }
+
+    func receive(_ info: [AnyHashable: Any]?) {
+        guard let info, let raw = info["provider"] as? String, let provider = AIProvider(rawValue: raw),
+              allows(provider), let session = info["session"] as? String, let phase = info["phase"] as? String else { return }
+        if let percent = info["used"] as? Double, (0...100).contains(percent),
+           let reset = info["reset"] as? Double, reset > Date().timeIntervalSince1970 {
+            quotas = quotas.filter { $0.value.reset > Date() }
+            quotas[key(provider, session)] = (percent, Date(timeIntervalSince1970: reset))
+        }
+        guard ["start", "tool", "done", "interrupted"].contains(phase) else { return }
+        previewTask?.cancel()
+        preview = nil
+        let next = AIActivity(provider: provider, session: session, phase: phase,
+                              tool: String((info["tool"] as? String ?? "").prefix(72)))
+        if let current, current.provider != provider || current.session != session {
+            pending.removeAll { $0.provider == provider && $0.session == session }
+            if pending.count >= 12 { pending.removeFirst() }
+            pending.append(next)
+        } else {
+            show(next)
+        }
+    }
+
+    private func advance() {
+        if pending.isEmpty { current = nil } else { show(pending.removeFirst()) }
+    }
+
+    private func show(_ activity: AIActivity) {
+        timer?.cancel()
+        current = activity
+        timer = Task {
+            try? await Task.sleep(for: .seconds(activity.phase == "done" ? 5 : 3.5))
+            guard !Task.isCancelled else { return }
+            advance()
+        }
+    }
+}
+
+struct AIActivityBanner: View {
+    let activity: AIActivity
+    let percent: Int?
+    @ObservedObject private var settings = SettingsManager.shared
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ActivityMascot(activity: activity, animate: settings.animateAIMascots)
+                .id(activity.provider.rawValue + "/" + activity.session)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(activity.provider.name).font(.caption.bold())
+                Text(activity.title).font(.caption2)
+                    .foregroundStyle(activity.phase == "done" ? Color.green : Color.white.opacity(0.8))
+                    .lineLimit(1).truncationMode(.tail)
+            }
+            Spacer(minLength: 4)
+            if settings.showAIQuota {
+                VStack(alignment: .trailing, spacing: 1) {
+                    Text(percent.map { "\($0)%" } ?? "—").font(.caption.bold()).monospacedDigit()
+                    Text("ใช้ไป / 5 ชม.").font(.caption2).foregroundStyle(.secondary)
+                }
+                .help(percent == nil ? "เครื่องมือยังไม่ได้รายงานโควตา 5 ชั่วโมง" : "สัดส่วนโควตาที่ใช้ในรอบ 5 ชั่วโมง")
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 6)
+        .accessibilityElement(children: .combine)
+    }
+
+}
+
+private struct ActivityMascot: View {
+    let activity: AIActivity
+    let animate: Bool
+
+    var body: some View {
+        AIMascotView(
+            provider: activity.provider,
+            phase: AIMascotPhase(rawPhase: activity.phase),
+            animate: animate
+        )
+        .frame(width: 32, height: 30)
+    }
+}

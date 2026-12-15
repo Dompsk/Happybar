@@ -5,6 +5,7 @@ import SwiftUI
 enum SettingsSection: String, CaseIterable, Identifiable {
     case general = "General"
     case media = "Media & Live"
+    case ai = "AI Activity"
     case macbook = "MacBook"
     case shortcuts = "Shortcuts"
     case about = "About"
@@ -15,6 +16,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         switch self {
         case .general: return "slider.horizontal.3"
         case .media: return "waveform"
+        case .ai: return "sparkle.magnifyingglass"
         case .macbook: return "laptopcomputer"
         case .shortcuts: return "command"
         case .about: return "sparkles"
@@ -25,6 +27,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         switch self {
         case .general: return .blue
         case .media: return .pink
+        case .ai: return .mint
         case .macbook: return .green
         case .shortcuts: return .purple
         case .about: return .orange
@@ -35,6 +38,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         switch self {
         case .general: return "Notch behavior, timing, and startup"
         case .media: return "YouTube Live Activity, sneak peek & visualizer"
+        case .ai: return "Agent notifications in the notch"
         case .macbook: return "Trackpad edge slide, keyboard light & corner actions"
         case .shortcuts: return "Global hotkeys and quick commands"
         case .about: return "Version info and maintenance"
@@ -222,6 +226,8 @@ struct SettingsView: View {
                     generalContent
                 case .media:
                     mediaContent
+                case .ai:
+                    aiContent
                 case .macbook:
                     macbookContent
                 case .shortcuts:
@@ -233,6 +239,45 @@ struct SettingsView: View {
             .padding(24)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    private var aiContent: some View {
+        VStack(spacing: 14) {
+            SettingsCard(title: "Notifications") {
+                Toggle(isOn: $settings.aiActivityEnabled) {
+                    Text("Show AI activity in the notch").frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Divider()
+                Toggle(isOn: $settings.animateAIMascots) {
+                    Text("Animate mascots").frame(maxWidth: .infinity, alignment: .leading)
+                }
+                    .disabled(!settings.aiActivityEnabled)
+                Toggle(isOn: $settings.showAIQuota) {
+                    Text("Show five-hour quota").frame(maxWidth: .infinity, alignment: .leading)
+                }
+                    .disabled(!settings.aiActivityEnabled)
+            }
+
+            SettingsCard(title: "Agents") {
+                ForEach(AIProvider.allCases, id: \.self) { provider in
+                    HStack {
+                        Text(provider.name)
+                        Spacer()
+                        Button("Preview") { AIActivityMonitor.shared.playPreview(provider) }
+                            .controlSize(.small)
+                            .disabled(!settings.showsAIProvider(provider))
+                            .accessibilityLabel("Preview \(provider.name) activity")
+                        Toggle("Show \(provider.name)", isOn: Binding(
+                            get: { settings.showsAIProvider(provider) },
+                            set: { settings.setAIProvider(provider, visible: $0) }
+                        ))
+                        .labelsHidden()
+                    }
+                }
+            }
+            .disabled(!settings.aiActivityEnabled)
+        }
+        .toggleStyle(.switch)
     }
 
     // MARK: - General
@@ -696,6 +741,10 @@ struct SettingsView: View {
     }
 
     private func resetDefaults() {
+        settings.aiActivityEnabled = true
+        settings.animateAIMascots = true
+        settings.showAIQuota = true
+        settings.hiddenAIProviders = ""
         settings.openOnHover = true
         settings.hoverOpenDelay = 0.12
         settings.hoverCloseDelay = 0.45

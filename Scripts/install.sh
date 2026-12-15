@@ -22,6 +22,9 @@ mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 cp "$BUILD_DIR/$APP_NAME" "$APP_DIR/Contents/MacOS/$APP_NAME"
 chmod +x "$APP_DIR/Contents/MacOS/$APP_NAME"
 
+cp "$BUILD_DIR/HappybarActivity" "$APP_DIR/Contents/MacOS/"
+cp -R "$PROJECT_DIR/Resources/ai-activity" "$APP_DIR/Contents/Resources/"
+
 # Bundle app icon
 if [ -f "$PROJECT_DIR/Resources/AppIcon.icns" ]; then
     cp "$PROJECT_DIR/Resources/AppIcon.icns" "$APP_DIR/Contents/Resources/AppIcon.icns"

@@ -74,6 +74,22 @@ final class SettingsManager: ObservableObject {
         }
     }
 
+    // AI activity
+    @AppStorage("aiActivityEnabled") var aiActivityEnabled = true
+    @AppStorage("animateAIMascots") var animateAIMascots = true
+    @AppStorage("showAIQuota") var showAIQuota = true
+    @AppStorage("hiddenAIProviders") var hiddenAIProviders = ""
+
+    func showsAIProvider(_ provider: AIProvider) -> Bool {
+        !hiddenAIProviders.split(separator: ",").contains(Substring(provider.rawValue))
+    }
+
+    func setAIProvider(_ provider: AIProvider, visible: Bool) {
+        var hidden = Set(hiddenAIProviders.split(separator: ",").map(String.init))
+        if visible { hidden.remove(provider.rawValue) } else { hidden.insert(provider.rawValue) }
+        hiddenAIProviders = hidden.sorted().joined(separator: ",")
+    }
+
     // Shortcuts
     @AppStorage("enableGlobalShortcut") var enableGlobalShortcut: Bool = true
 

@@ -17,6 +17,7 @@ struct ContentView: View {
     @AppStorage("downloadsBadgeCount") private var downloadsBadgeCount: Int = 0
     @AppStorage("youtubeShowCalendar") private var youtubeShowCalendar: Bool = true
     @StateObject private var appState = AppState.shared
+    @StateObject private var aiActivity = AIActivityMonitor.shared
     @StateObject private var hover = HoverHolder()
     @StateObject private var coordinator = TabCoordinator.shared
     @StateObject private var np = NowPlayingController.shared
@@ -60,6 +61,7 @@ struct ContentView: View {
         if appState.isLowBatteryBannerVisible {
             return 350
         }
+        if aiActivity.visible != nil { return 380 }
         if appState.isSneakPeekVisible && np.hasTrack {
             return 380
         }
@@ -96,6 +98,7 @@ struct ContentView: View {
         if appState.isLowBatteryBannerVisible {
             return 64
         }
+        if aiActivity.visible != nil { return 72 }
         if appState.isSneakPeekVisible && np.hasTrack {
             return 58
         }
@@ -186,6 +189,12 @@ struct ContentView: View {
             .onHover { hovering in
                 handleHover(hovering)
             }
+            .onReceive(DistributedNotificationCenter.default().publisher(for: Notification.Name("com.dompsk.happybar.ai-activity")).receive(on: RunLoop.main)) {
+                aiActivity.receive($0.userInfo)
+            }
+            .onChange(of: settings.aiActivityEnabled) { aiActivity.applyPreferences() }
+            .onChange(of: settings.hiddenAIProviders) { aiActivity.applyPreferences() }
+            .animation(notchAnimation, value: aiActivity.visible != nil)
             .animation(notchAnimation, value: appState.isExpanded)
             .animation(.spring(response: 0.36, dampingFraction: 0.82), value: coordinator.currentTab)
             .animation(.spring(response: 0.36, dampingFraction: 0.82), value: youtubeShowCalendar)
@@ -281,6 +290,9 @@ struct ContentView: View {
                 .padding(.horizontal, 18)
                 .padding(.bottom, 8)
                 .transition(.move(edge: .top).combined(with: .opacity))
+            } else if let activity = aiActivity.visible {
+                AIActivityBanner(activity: activity, percent: aiActivity.usedPercent)
+                    .transition(.move(edge: .top).combined(with: .opacity))
             } else if appState.isSneakPeekVisible && np.hasTrack {
                 HStack(spacing: 8) {
                     Text(np.title.isEmpty ? "Now Playing" : np.title)
