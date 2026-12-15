@@ -49,25 +49,44 @@ func codexWindow(transcriptPath: String?, sessionID: String) -> Object? {
     return newest.flatMap { codexTail($0.path) }
 }
 
-func opencodeTokens5h() -> Int64? {
-    let dataHome = ProcessInfo.processInfo.environment["XDG_DATA_HOME"].flatMap { $0.isEmpty ? nil : $0 }
-        ?? NSHomeDirectory() + "/.local/share"
-    let db = dataHome + "/opencode/opencode.db"
-    guard FileManager.default.fileExists(atPath: db) else { return nil }
-    let cutoff = Int64((Date().timeIntervalSince1970 - 18_000) * 1000)
-    let query = "SELECT COALESCE(SUM(tokens_input+tokens_output),0) FROM session_v2 WHERE time_updated >= \(cutoff);"
+func opencodeRows(_ db: String, _ query: String) -> [[String]]? {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
-    process.arguments = ["file:\(db)?mode=ro", query]
+    process.arguments = ["-separator", "\t", "file:\(db)?mode=ro", query]
     let pipe = Pipe()
     process.standardOutput = pipe
     process.standardError = FileHandle.nullDevice
     do { try process.run() } catch { return nil }
     let out = pipe.fileHandleForReading.readDataToEndOfFile()
     process.waitUntilExit()
-    guard process.terminationStatus == 0,
-          let text = String(data: out, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
-    return Int64(text)
+    guard process.terminationStatus == 0, var text = String(data: out, encoding: .utf8) else { return nil }
+    if text.hasSuffix("\n") { text.removeLast() }
+    if text.isEmpty { return [] }
+    return text.components(separatedBy: "\n").map { $0.components(separatedBy: "\t") }
+}
+
+func opencodeUsage(sessionID: String) -> (currentModel: String?, currentTokens: Int64, breakdown: [(model: String, tokens: Int64)])? {
+    let dataHome = ProcessInfo.processInfo.environment["XDG_DATA_HOME"].flatMap { $0.isEmpty ? nil : $0 }
+        ?? NSHomeDirectory() + "/.local/share"
+    let db = dataHome + "/opencode/opencode.db"
+    guard FileManager.default.fileExists(atPath: db) else { return nil }
+    let sid = sessionID.replacingOccurrences(of: "'", with: "''")
+    let cutoff = Int64((Date().timeIntervalSince1970 - 18_000) * 1000)
+    guard let current = opencodeRows(db, "SELECT json_extract(data,'$.model.id') FROM session_message WHERE type='assistant' AND session_id='\(sid)' ORDER BY time_created DESC LIMIT 1;"),
+          let sums = opencodeRows(db, "SELECT json_extract(data,'$.model.id') AS m, COALESCE(SUM(json_extract(data,'$.tokens.input')+json_extract(data,'$.tokens.output')),0) AS t FROM session_message WHERE type='assistant' AND time_created >= \(cutoff) AND m IS NOT NULL GROUP BY m ORDER BY t DESC LIMIT 6;")
+    else { return nil }
+    let breakdown: [(model: String, tokens: Int64)] = sums.compactMap { row in
+        guard row.count == 2, !row[0].isEmpty, let tokens = Int64(row[1]) else { return nil }
+        return (model: row[0], tokens: tokens)
+    }
+    let currentModel = current.first?.first.flatMap { $0.isEmpty ? nil : $0 }
+    let currentTokens: Int64
+    if let currentModel, let match = breakdown.first(where: { $0.model == currentModel }) {
+        currentTokens = match.tokens
+    } else {
+        currentTokens = breakdown.reduce(into: Int64(0)) { $0 += $1.tokens }
+    }
+    return (currentModel, currentTokens, breakdown)
 }
 
 var notice: Object = ["provider": source == "claude-status" ? "claude" : source,
@@ -99,8 +118,12 @@ if source == "claude-status" {
 } else if source == "gemini" {
     print("{}")
 }
-if source == "opencode", let tokens = opencodeTokens5h() {
-    notice["tokens5h"] = Int(tokens)
+if source == "opencode", let usage = opencodeUsage(sessionID: event["session_id"] as? String ?? "") {
+    notice["tokens5h"] = Int(usage.currentTokens)
+    if let model = usage.currentModel { notice["modelName"] = model }
+    if !usage.breakdown.isEmpty {
+        notice["models5h"] = usage.breakdown.map { "\($0.model)\t\($0.tokens)" }.joined(separator: "\n")
+    }
 }
 DistributedNotificationCenter.default().postNotificationName(
     Notification.Name("com.dompsk.happybar.ai-activity"), object: nil, userInfo: notice, deliverImmediately: true)

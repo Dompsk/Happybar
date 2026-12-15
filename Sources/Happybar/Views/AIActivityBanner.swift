@@ -82,6 +82,8 @@ final class AIActivityMonitor: ObservableObject {
     @Published private(set) var current: AIActivity?
     @Published private var quotas: [String: (percent: Double, reset: Date)] = [:]
     @Published private(set) var tokens5h: Int64?
+    @Published private(set) var modelName: String?
+    @Published private(set) var models5h: [(model: String, tokens: Int64)] = []
     private var pending: [AIActivity] = []
     private var timer: Task<Void, Never>?
 
@@ -114,6 +116,8 @@ final class AIActivityMonitor: ObservableObject {
             } else {
                 tokens5h = nil
             }
+            modelName = (info["modelName"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            models5h = parseModels(info["models5h"] as? String)
         }
         let now = Date().timeIntervalSince1970
         if let percent = info["used"] as? Double, (0...100).contains(percent),
@@ -132,6 +136,15 @@ final class AIActivityMonitor: ObservableObject {
             pending.append(next)
         } else {
             show(next)
+        }
+    }
+
+    private func parseModels(_ text: String?) -> [(model: String, tokens: Int64)] {
+        guard let text else { return [] }
+        return text.split(separator: "\n").compactMap { line in
+            let parts = line.split(separator: "\t", maxSplits: 1)
+            guard parts.count == 2, let tokens = Int64(parts[1]) else { return nil }
+            return (model: String(parts[0]), tokens: tokens)
         }
     }
 
@@ -181,8 +194,8 @@ struct AIActivityBanner: View {
     @ViewBuilder
     private var quotaColumn: some View {
         if activity.provider == .opencode, let tokens = monitor.tokens5h {
-            quotaText(compactTokens(tokens), caption: "tokens / 5 ชม.",
-                      help: "ประมาณการจากผลรวม input + output ของเซสชันที่อัปเดตในช่วง 5 ชั่วโมงที่ผ่านมา ในเครื่องนี้เท่านั้น ไม่ใช่โควตาจากผู้ให้บริการ")
+            quotaText(compactTokens(tokens), caption: opencodeCaption,
+                      help: opencodeHelp)
         } else if let remaining = percent.map({ 100 - $0 }) {
             quotaText("\(remaining)%", caption: "คงเหลือ / 5 ชม.", help: resetHelp)
         } else {
@@ -190,10 +203,26 @@ struct AIActivityBanner: View {
         }
     }
 
+    private var opencodeCaption: String {
+        guard let model = monitor.modelName else { return "tokens / 5 ชม." }
+        let name = model.hasSuffix("-free") ? String(model.dropLast(5)) : model
+        return "\(name) · 5 ชม."
+    }
+
+    private var opencodeHelp: String {
+        guard !monitor.models5h.isEmpty else {
+            return "ประมาณการจากผลรวม input + output ของเซสชันที่อัปเดตในช่วง 5 ชั่วโมงที่ผ่านมา ในเครื่องนี้เท่านั้น ไม่ใช่โควตาจากผู้ให้บริการ"
+        }
+        let lines = monitor.models5h.map { "\($0.model): \(compactTokens($0.tokens))" }
+        return (["ใช้ไปใน 5 ชม. แยกตามโมเดล (input+output ไม่รวม cache):"] + lines).joined(separator: "\n")
+    }
+
     private func quotaText(_ value: String, caption: String, help: String) -> some View {
         VStack(alignment: .trailing, spacing: 1) {
             Text(value).font(.caption.bold()).monospacedDigit()
             Text(caption).font(.caption2).foregroundStyle(.secondary)
+                .lineLimit(1).truncationMode(.tail)
+                .frame(maxWidth: 150, alignment: .trailing)
         }
         .help(help)
     }
