@@ -81,6 +81,7 @@ final class AIActivityMonitor: ObservableObject {
 
     @Published private(set) var current: AIActivity?
     @Published private var quotas: [String: (percent: Double, reset: Date)] = [:]
+    @Published private(set) var tokens5h: Int64?
     private var pending: [AIActivity] = []
     private var timer: Task<Void, Never>?
 
@@ -93,9 +94,23 @@ final class AIActivityMonitor: ObservableObject {
         return Int(q.percent.rounded())
     }
 
+    var remainingPercent: Int? {
+        usedPercent.map { 100 - $0 }
+    }
+
+    var quotaReset: Date? {
+        guard preview == nil, let current, let q = quotas[key(current.provider, current.session)], q.reset > Date() else { return nil }
+        return q.reset
+    }
+
     func receive(_ info: [AnyHashable: Any]?) {
         guard let info, let raw = info["provider"] as? String, let provider = AIProvider(rawValue: raw),
               allows(provider), let session = info["session"] as? String, let phase = info["phase"] as? String else { return }
+        if let tokens = info["tokens5h"] as? Int {
+            tokens5h = Int64(tokens)
+        } else if let tokens = info["tokens5h"] as? NSNumber {
+            tokens5h = tokens.int64Value
+        }
         if let percent = info["used"] as? Double, (0...100).contains(percent),
            let reset = info["reset"] as? Double, reset > Date().timeIntervalSince1970 {
             quotas = quotas.filter { $0.value.reset > Date() }
@@ -134,6 +149,7 @@ struct AIActivityBanner: View {
     let activity: AIActivity
     let percent: Int?
     @ObservedObject private var settings = SettingsManager.shared
+    @ObservedObject private var monitor = AIActivityMonitor.shared
 
     var body: some View {
         HStack(spacing: 10) {
@@ -148,17 +164,64 @@ struct AIActivityBanner: View {
             }
             Spacer(minLength: 4)
             if settings.showAIQuota {
-                VStack(alignment: .trailing, spacing: 1) {
-                    Text(percent.map { "\($0)%" } ?? "—").font(.caption.bold()).monospacedDigit()
-                    Text("ใช้ไป / 5 ชม.").font(.caption2).foregroundStyle(.secondary)
-                }
-                .help(percent == nil ? "เครื่องมือยังไม่ได้รายงานโควตา 5 ชั่วโมง" : "สัดส่วนโควตาที่ใช้ในรอบ 5 ชั่วโมง")
+                quotaColumn
             }
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 16)
         .padding(.bottom, 6)
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private var quotaColumn: some View {
+        if activity.provider == .opencode, let tokens = monitor.tokens5h {
+            quotaText(compactTokens(tokens), caption: "tokens / 5 ชม.",
+                      help: "ประมาณการจากผลรวม input + output ของเซสชันที่อัปเดตในช่วง 5 ชั่วโมงที่ผ่านมา ในเครื่องนี้เท่านั้น ไม่ใช่โควตาจากผู้ให้บริการ")
+        } else if let remaining = percent.map({ 100 - $0 }) {
+            quotaText("\(remaining)%", caption: "คงเหลือ / 5 ชม.", help: resetHelp)
+        } else {
+            quotaText("—", caption: "5 ชม.", help: noDataHelp)
+        }
+    }
+
+    private func quotaText(_ value: String, caption: String, help: String) -> some View {
+        VStack(alignment: .trailing, spacing: 1) {
+            Text(value).font(.caption.bold()).monospacedDigit()
+            Text(caption).font(.caption2).foregroundStyle(.secondary)
+        }
+        .help(help)
+    }
+
+    private var resetHelp: String {
+        guard let percent, let reset = monitor.quotaReset else { return "สัดส่วนโควตาที่เหลือในรอบ 5 ชั่วโมง" }
+        return "ใช้ไปแล้ว \(percent)% · รีเซ็ตใน \(countdown(to: reset))"
+    }
+
+    private var noDataHelp: String {
+        switch activity.provider {
+        case .claude, .codex: "เครื่องมือยังไม่ได้รายงานโควตา 5 ชั่วโมง"
+        case .opencode: "อ่านข้อมูล tokens จาก OpenCode ไม่ได้ (ไม่พบฐานข้อมูลหรือเข้าถึงไม่ได้)"
+        case .gemini: "Gemini CLI ไม่รายงานโควตา 5 ชั่วโมง"
+        }
+    }
+
+    private func countdown(to reset: Date) -> String {
+        let seconds = max(0, Int(reset.timeIntervalSinceNow))
+        let hours = seconds / 3600
+        let minutes = (seconds % 3600) / 60
+        return hours > 0 ? "\(hours) ชม. \(minutes) นาที" : "\(minutes) นาที"
+    }
+
+    private func compactTokens(_ value: Int64) -> String {
+        func scaled(_ amount: Double, _ unit: String) -> String {
+            let rounded = amount < 10 ? (amount * 10).rounded() / 10 : amount.rounded()
+            let number = rounded == rounded.rounded() ? String(Int(rounded)) : String(rounded)
+            return number + unit
+        }
+        if value >= 1_000_000 { return scaled(Double(value) / 1_000_000, "M") }
+        if value >= 1_000 { return scaled(Double(value) / 1_000, "K") }
+        return value.formatted()
     }
 
 }
