@@ -24,7 +24,7 @@ private final class MascotTimingState: ObservableObject {
 
 /// Pure SwiftUI vector/pixel-grid mascot view rendered at 32×30 pt on a transparent background.
 /// Supports Claude (terracotta pixel crab + hammer), Codex (retro CRT desktop),
-/// OpenCode (winged blue pixel cat), and Gemini (smooth blue→purple gradient sparkle + twinkling/orbiting mini-sparkles, burst on done).
+/// OpenCode (articulated blue pixel Happy with wings and paws), and Gemini (smooth blue→purple gradient sparkle + twinkling/orbiting mini-sparkles, burst on done).
 struct AIMascotView: View {
     let provider: AIProvider
     let phase: AIMascotPhase
@@ -48,30 +48,19 @@ struct AIMascotView: View {
         }
     }
 
-    private static let openCodeImage: NSImage? = {
-        if let url = Bundle.main.url(forResource: "opencode", withExtension: "png", subdirectory: "ai-activity") {
-            return NSImage(contentsOf: url)
-        }
-        return nil
-    }()
-
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !needsContinuousTimeline)) { tick in
             let elapsed = reduceMotion ? staticElapsed(for: phase) : max(0, tick.date.timeIntervalSince(timing.phaseStart))
-            if provider == .opencode, !silhouetteOnly, let img = Self.openCodeImage {
-                openCodeSpriteView(image: img, phase: phase, t: elapsed, reduced: reduceMotion)
-            } else {
-                Canvas(opaque: false, colorMode: .linear, rendersAsynchronously: false) { ctx, size in
-                    switch provider {
-                    case .claude:
-                        drawClaude(in: &ctx, size: size, phase: phase, t: elapsed, reduced: reduceMotion, silhouette: silhouetteOnly, variant: timing.variant)
-                    case .codex:
-                        drawCodex(in: &ctx, size: size, phase: phase, t: elapsed, reduced: reduceMotion, silhouette: silhouetteOnly)
-                    case .opencode:
-                        drawOpenCode(in: &ctx, size: size, phase: phase, t: elapsed, reduced: reduceMotion, silhouette: silhouetteOnly)
-                    case .gemini:
-                        drawGemini(in: &ctx, size: size, phase: phase, t: elapsed, reduced: reduceMotion, silhouette: silhouetteOnly)
-                    }
+            Canvas(opaque: false, colorMode: .linear, rendersAsynchronously: false) { ctx, size in
+                switch provider {
+                case .claude:
+                    drawClaude(in: &ctx, size: size, phase: phase, t: elapsed, reduced: reduceMotion, silhouette: silhouetteOnly, variant: timing.variant)
+                case .codex:
+                    drawCodex(in: &ctx, size: size, phase: phase, t: elapsed, reduced: reduceMotion, silhouette: silhouetteOnly)
+                case .opencode:
+                    drawOpenCode(in: &ctx, size: size, phase: phase, t: elapsed, reduced: reduceMotion, silhouette: silhouetteOnly, variant: timing.variant)
+                case .gemini:
+                    drawGemini(in: &ctx, size: size, phase: phase, t: elapsed, reduced: reduceMotion, silhouette: silhouetteOnly)
                 }
             }
         }
@@ -88,40 +77,6 @@ struct AIMascotView: View {
                 timing.variant = Int.random(in: 0..<4)
             }
         }
-    }
-
-    @ViewBuilder
-    private func openCodeSpriteView(image: NSImage, phase: AIMascotPhase, t: Double, reduced: Bool) -> some View {
-        let wave = reduced ? 0.0 : sin(t * (phase == .tool ? 7.5 : 3.2))
-        let yOffset: CGFloat = {
-            switch phase {
-            case .start: return CGFloat(-wave * 1.8)
-            case .tool: return CGFloat(-abs(wave) * 2.6)
-            case .done:
-                let p = reduced ? 1.0 : min(1.0, t / 0.6)
-                return CGFloat(-sin(p * .pi) * 3.0)
-            case .interrupted: return 1.5
-            }
-        }()
-        let rotDeg: Double = {
-            switch phase {
-            case .start: return wave * 4.0
-            case .tool: return wave * 8.0
-            case .done: return 0
-            case .interrupted: return -7.0
-            }
-        }()
-        let scale: CGFloat = (phase == .tool && !reduced) ? (1.0 + CGFloat(abs(wave) * 0.06)) : 1.0
-
-        Image(nsImage: image)
-            .resizable()
-            .interpolation(.none)
-            .scaledToFit()
-            .frame(width: 32, height: 30)
-            .scaleEffect(scale)
-            .rotationEffect(.degrees(rotDeg))
-            .offset(y: yOffset)
-            .opacity(phase == .interrupted ? 0.68 : 1.0)
     }
 
     private func staticElapsed(for phase: AIMascotPhase) -> Double {
@@ -424,7 +379,7 @@ private func drawCodex(
     }
 }
 
-// MARK: - 3. OpenCode (Cute Blue Winged Pixel Cat)
+// MARK: - 3. OpenCode (Articulated Pixel Happy: blue winged cat, 4 random poses per phase)
 
 private func drawOpenCode(
     in ctx: inout GraphicsContext,
@@ -432,162 +387,254 @@ private func drawOpenCode(
     phase: AIMascotPhase,
     t: Double,
     reduced: Bool,
-    silhouette: Bool
+    silhouette: Bool,
+    variant: Int = 0
 ) {
-    let cx = size.width * 0.5
-    let cy = size.height * 0.54
+    let blue = silhouette ? Color.white : Color(red: 0.251, green: 0.639, blue: 0.761)
+    let dark = silhouette ? Color.white : Color(red: 0.149, green: 0.431, blue: 0.510)
+    let outline = Color(red: 0.067, green: 0.290, blue: 0.337)
+    let wingWhite = Color.white
+    let wingShade = silhouette ? Color.white : Color(red: 0.753, green: 0.690, blue: 0.706)
+    let pink = Color(red: 0.753, green: 0.478, blue: 0.541)
 
-    var floatY: CGFloat = 0
-    var wingFlapDeg: Double = 0
-    var pawWaveY: CGFloat = 0
-    var alpha: Double = 1.0
+    func osc(_ x: Double) -> Double { reduced ? 0.5 : sin(x) }
+    func poly(_ pts: [(CGFloat, CGFloat)]) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: pts[0].0, y: pts[0].1))
+        for p in pts.dropFirst() {
+            path.addLine(to: CGPoint(x: p.0, y: p.1))
+        }
+        path.closeSubpath()
+        return path
+    }
+    func mirror(_ pts: [(CGFloat, CGFloat)], _ dir: CGFloat) -> [(CGFloat, CGFloat)] {
+        pts.map { (16 + dir * ($0.0 - 16), $0.1) }
+    }
+
+    var hoverX = 0.0
+    var hoverY = 0.0
+    var tilt = 0.0
+    var spin = 0.0
+    var flapL = 0.0
+    var flapR = 0.0
+    var leftPaw = 0.0
+    var rightPaw = 0.0
+    var earL = 0.0
+    var earR = 0.0
+    var alpha = 1.0
+    var blink = false
+    var ideaDots = false
+    var speedLines = false
+    var linesOnLeft = true
 
     switch phase {
     case .start:
-        // Gentle hovering & soft wing flap
-        let wave = reduced ? 0.4 : sin(t * 3.5)
-        floatY = CGFloat(-wave * 1.4)
-        wingFlapDeg = wave * 14.0
+        switch variant % 4 {
+        case 0: // Gentle hover with flap-first bob
+            let w = osc(t * 3.2)
+            hoverY = -abs(w) * 1.4
+            flapL = w * 18
+            flapR = flapL
+        case 1: // Curious tilt + idea sparkles
+            tilt = osc(t * 2.6) * 7
+            earR = osc(t * 5) * 6
+            ideaDots = !reduced && !silhouette && sin(t * 5) > 0
+        case 2: // Side drift with asymmetric flap
+            hoverX = osc(t * 2.2) * 2.2
+            hoverY = -1 + osc(t * 3.8) * 0.8
+            flapL = osc(t * 5) * 16
+            flapR = osc(t * 5 + 0.7) * 16
+        default: // Slow flap hover with eye blink
+            let w = osc(t * 2.8)
+            hoverY = -abs(w) * 0.8
+            flapL = w * 14
+            flapR = flapL
+            blink = !reduced && sin(t * 2.0) > 0.94
+        }
+
     case .tool:
-        // Energetic fast wing-flap + waving paw
-        let flap = reduced ? 0.7 : sin(t * 11.0)
-        floatY = CGFloat(-abs(flap) * 2.0)
-        wingFlapDeg = flap * 24.0
-        pawWaveY = CGFloat(-max(0, flap) * 2.2)
+        switch variant % 4 {
+        case 0: // Fast flight flap with alternating front paddle
+            let w = osc(t * 11)
+            flapL = w * 26
+            flapR = flapL
+            hoverY = -abs(w) * 1.8
+            leftPaw = w * 1.6
+            rightPaw = -w * 1.6
+        case 1: // Paw-wave work
+            let w = osc(t * 9)
+            flapL = w * 20
+            flapR = flapL
+            tilt = w * 4
+            rightPaw = -max(0, w) * 3
+        case 2: // Dash lean with speed lines
+            tilt = 10
+            hoverX = osc(t * 6) * 2.6
+            let w = osc(t * 12)
+            flapL = -18 + w * 6
+            flapR = flapL
+            speedLines = true
+            linesOnLeft = reduced || cos(t * 6) >= 0
+        default: // Dance wiggle
+            let w = osc(t * 8)
+            tilt = w * 9
+            hoverY = -abs(w) * 1.8
+            earL = w * 7
+            earR = -w * 7
+            leftPaw = w * 1.4
+            rightPaw = -w * 1.4
+        }
+
     case .done:
-        // Happy upward float & spread wings
         let p = reduced ? 1.0 : min(1.0, t / 0.6)
-        floatY = CGFloat(-sin(p * .pi) * 2.5 - 0.8)
-        wingFlapDeg = -12.0
+        switch variant % 3 {
+        case 0: // Cheer hop with wings spread and both paws raised
+            hoverY = -sin(p * .pi) * 1.0 - 0.8
+            flapL = -24
+            flapR = flapL
+            leftPaw = -2.4
+            rightPaw = -2.4
+        case 1: // Double hop that settles
+            hoverY = -abs(sin(p * .pi * 2)) * 1.8 * (1 - 0.4 * p)
+            flapL = osc(t * 10) * 16 * (1 - p * 0.6)
+            flapR = flapL
+        default: // Happy spin that ends upright
+            spin = p * 360
+            hoverY = -sin(p * .pi) * 1.8
+            flapL = -12
+            flapR = flapL
+        }
+
     case .interrupted:
-        // Sleepy resting cat with drooped wings
-        floatY = 1.6
-        wingFlapDeg = 16.0
-        alpha = 0.74
+        hoverY = 1.6
+        tilt = -6
+        flapL = 20
+        flapR = flapL
+        earL = -8
+        earR = 8
+        alpha = 0.72
     }
 
-    let catBlue = silhouette ? Color.white : Color(red: 0.22, green: 0.64, blue: 0.78)
-    let catLight = silhouette ? Color.white : Color(red: 0.36, green: 0.76, blue: 0.88)
-    let catDark = silhouette ? Color.white : Color(red: 0.12, green: 0.42, blue: 0.55)
-    let wingWhite = silhouette ? Color.white : Color(red: 0.94, green: 0.95, blue: 0.97)
-    let earPink = silhouette ? Color.white : Color(red: 0.86, green: 0.45, blue: 0.52)
+    let bodyY = max(hoverY, -1.8)
+
+    if speedLines {
+        let trailX: CGFloat = linesOnLeft ? 0.6 : 28.4
+        for y in [11.0, 14.0, 17.0] {
+            ctx.fill(pxRect(trailX, CGFloat(y), 3, 0.9), with: .color(wingShade.opacity(0.7)))
+        }
+    }
 
     ctx.drawLayer { layer in
         layer.opacity = alpha
-        layer.translateBy(x: 0, y: floatY)
+        layer.translateBy(x: CGFloat(hoverX), y: CGFloat(bodyY))
+        layer.translateBy(x: 16, y: 15)
+        layer.rotate(by: .degrees(tilt + spin))
+        layer.translateBy(x: -16, y: -15)
 
-        // Left & Right White Feathered Wings (behind body)
+        // Wings pivot at the shoulders; positive flap droops the tips
+        let wingRel: [(CGFloat, CGFloat)] = [(0, 0), (-5.72, -2.29), (-7.22, -0.53), (-4.75, 0.35), (-6.34, 1.94), (-2.46, 2.64)]
+        let wingShadeRel: [(CGFloat, CGFloat)] = [(-4.75, 0.35), (-6.34, 1.94), (-2.46, 2.64)]
         for isRight in [false, true] {
-            let sign: CGFloat = isRight ? 1 : -1
-            layer.drawLayer { wLayer in
-                let pivot = CGPoint(x: cx + sign * 5.0, y: cy + 0.5)
-                wLayer.translateBy(x: pivot.x, y: pivot.y)
-                wLayer.rotate(by: .degrees(Double(sign) * wingFlapDeg))
-                wLayer.translateBy(x: -pivot.x, y: -pivot.y)
+            let dir: CGFloat = isRight ? -1 : 1
+            let pivot = CGPoint(x: isRight ? 21.5 : 10.5, y: 15.5)
+            let angle = isRight ? flapR : -flapL
+            layer.drawLayer { wing in
+                wing.translateBy(x: pivot.x, y: pivot.y)
+                wing.rotate(by: .degrees(angle))
+                wing.fill(poly(wingRel.map { (dir * $0.0, $0.1) }), with: .color(wingWhite))
+                wing.fill(poly(wingShadeRel.map { (dir * $0.0, $0.1) }), with: .color(wingShade))
+            }
+        }
 
-                var wing = Path()
-                wing.move(to: pivot)
-                wing.addLine(to: CGPoint(x: pivot.x + sign * 9.5, y: pivot.y - 3.2))
-                wing.addLine(to: CGPoint(x: pivot.x + sign * 7.5, y: pivot.y + 1.8))
-                wing.addLine(to: CGPoint(x: pivot.x + sign * 2.5, y: pivot.y + 3.0))
-                wing.closeSubpath()
-                wLayer.fill(wing, with: .color(wingWhite))
+        // Body and dangling legs
+        layer.fill(Path(roundedRect: CGRect(x: 12.5, y: 18, width: 7, height: 5.5), cornerRadius: 2), with: .color(dark))
+        layer.fill(Path(roundedRect: CGRect(x: 13.6, y: 23, width: 2.2, height: 3.8), cornerRadius: 1.2), with: .color(blue))
+        layer.fill(Path(roundedRect: CGRect(x: 16.2, y: 23, width: 2.2, height: 3.8), cornerRadius: 1.2), with: .color(blue))
+        layer.fill(Path(roundedRect: CGRect(x: 10.8, y: 21.5 + CGFloat(leftPaw), width: 2.6, height: 5.5), cornerRadius: 1.2), with: .color(blue))
+        layer.fill(Path(roundedRect: CGRect(x: 18.6, y: 21.5 + CGFloat(rightPaw), width: 2.6, height: 5.5), cornerRadius: 1.2), with: .color(blue))
+
+        // Ears rotate around their bases for wiggle and droop
+        let earOuter: [(CGFloat, CGFloat)] = [(8.5, 7), (9.5, 2.2), (13.5, 5.2)]
+        let earInner: [(CGFloat, CGFloat)] = [(9.8, 6.2), (10.4, 3.6), (12.4, 5.4)]
+        for isRight in [false, true] {
+            let dir: CGFloat = isRight ? -1 : 1
+            let pivot = CGPoint(x: isRight ? 21.0 : 11.0, y: 6.1)
+            let angle = isRight ? earR : earL
+            layer.drawLayer { ear in
+                ear.translateBy(x: pivot.x, y: pivot.y)
+                ear.rotate(by: .degrees(angle))
+                ear.translateBy(x: -pivot.x, y: -pivot.y)
+                ear.fill(poly(mirror(earOuter, dir)), with: .color(blue))
                 if !silhouette {
-                    wLayer.stroke(wing, with: .color(Color.black.opacity(0.35)), lineWidth: 0.6)
+                    ear.fill(poly(mirror(earInner, dir)), with: .color(pink))
                 }
             }
         }
 
-        // Small body & paws
-        let bodyRect = CGRect(x: cx - 5.5, y: cy + 2.5, width: 11.0, height: 6.5)
-        layer.fill(Path(roundedRect: bodyRect, cornerRadius: 3.0), with: .color(catDark))
-        // Front paws
-        layer.fill(Path(roundedRect: CGRect(x: cx - 5.2, y: cy + 7.2, width: 2.8, height: 3.2), cornerRadius: 1.2), with: .color(catBlue))
-        layer.fill(Path(roundedRect: CGRect(x: cx + 2.4, y: cy + 7.2 + pawWaveY, width: 2.8, height: 3.2), cornerRadius: 1.2), with: .color(catBlue))
+        // Head
+        layer.fill(Path(roundedRect: CGRect(x: 7.5, y: 5.5, width: 17, height: 13), cornerRadius: 3.5), with: .color(blue))
+        layer.fill(pxRect(10, 17.0, 12, 1.6), with: .color(dark))
 
-        // Cat ears (pointed triangles)
-        var leftEar = Path()
-        leftEar.move(to: CGPoint(x: cx - 6.8, y: cy - 3.5))
-        leftEar.addLine(to: CGPoint(x: cx - 7.8, y: cy - 10.2))
-        leftEar.addLine(to: CGPoint(x: cx - 1.8, y: cy - 6.8))
-        leftEar.closeSubpath()
-
-        var rightEar = Path()
-        rightEar.move(to: CGPoint(x: cx + 6.8, y: cy - 3.5))
-        rightEar.addLine(to: CGPoint(x: cx + 7.8, y: cy - 10.2))
-        rightEar.addLine(to: CGPoint(x: cx + 1.8, y: cy - 6.8))
-        rightEar.closeSubpath()
-
-        layer.fill(leftEar, with: .color(catBlue))
-        layer.fill(rightEar, with: .color(catBlue))
+        if ideaDots {
+            layer.fill(pxRect(24.6, 0, 1.4, 1.4), with: .color(.yellow))
+            layer.fill(pxRect(26.4, 2.0, 1.4, 1.4), with: .color(.yellow))
+        }
 
         if !silhouette {
-            // Pink inner ears
-            var leftInner = Path()
-            leftInner.move(to: CGPoint(x: cx - 6.2, y: cy - 4.8))
-            leftInner.addLine(to: CGPoint(x: cx - 6.8, y: cy - 8.4))
-            leftInner.addLine(to: CGPoint(x: cx - 3.2, y: cy - 6.4))
-            leftInner.closeSubpath()
-            layer.fill(leftInner, with: .color(earPink))
+            // Fang cheek dots and nose
+            layer.fill(pxRect(10.2, 14.6, 1.3, 1.3), with: .color(.white))
+            layer.fill(pxRect(20.5, 14.6, 1.3, 1.3), with: .color(.white))
+            layer.fill(pxRect(15.6, 14.2, 0.9, 0.8), with: .color(outline))
 
-            var rightInner = Path()
-            rightInner.move(to: CGPoint(x: cx + 6.2, y: cy - 4.8))
-            rightInner.addLine(to: CGPoint(x: cx + 6.8, y: cy - 8.4))
-            rightInner.addLine(to: CGPoint(x: cx + 3.2, y: cy - 6.4))
-            rightInner.closeSubpath()
-            layer.fill(rightInner, with: .color(earPink))
+            let eyes: [(x: CGFloat, side: Double)] = [(12.3, -1), (19.7, 1)]
+            for eye in eyes {
+                let ex = eye.x
+                let side = eye.side
+                switch phase {
+                case .start:
+                    let eyeH: CGFloat = blink ? 0.5 : 1.1
+                    layer.drawLayer { e in
+                        e.translateBy(x: ex, y: 12.3)
+                        e.rotate(by: .degrees(14 * side))
+                        e.fill(pxRect(-1.6, -eyeH / 2, 3.2, eyeH), with: .color(.black))
+                    }
+                case .tool:
+                    layer.drawLayer { brow in
+                        brow.translateBy(x: ex, y: 10.4)
+                        brow.rotate(by: .degrees(-22 * side))
+                        brow.fill(pxRect(-1.5, -0.45, 3, 0.9), with: .color(dark))
+                    }
+                    layer.fill(Path(ellipseIn: CGRect(x: ex - 1.5, y: 11.45, width: 3, height: 1.7)), with: .color(.black))
+                case .done:
+                    var arc = Path()
+                    arc.move(to: CGPoint(x: ex - 1.5, y: 13.0))
+                    arc.addLine(to: CGPoint(x: ex, y: 11.3))
+                    arc.addLine(to: CGPoint(x: ex + 1.5, y: 13.0))
+                    layer.stroke(arc, with: .color(.black), lineWidth: 1.3)
+                case .interrupted:
+                    layer.fill(pxRect(ex - 1.5, 11.85, 3, 0.9), with: .color(.black))
+                }
+            }
+
+            switch phase {
+            case .start:
+                var mouth = Path()
+                mouth.move(to: CGPoint(x: 14.8, y: 14.8))
+                mouth.addQuadCurve(to: CGPoint(x: 16, y: 15.6), control: CGPoint(x: 15.4, y: 16.1))
+                mouth.addQuadCurve(to: CGPoint(x: 17.2, y: 14.8), control: CGPoint(x: 16.6, y: 16.1))
+                layer.stroke(mouth, with: .color(.black), lineWidth: 1)
+            case .tool:
+                layer.fill(pxRect(14.7, 14.85, 2.6, 0.9), with: .color(.black))
+            case .done:
+                var smile = Path()
+                smile.move(to: CGPoint(x: 14.5, y: 15.0))
+                smile.addQuadCurve(to: CGPoint(x: 17.5, y: 15.0), control: CGPoint(x: 16, y: 18.4))
+                smile.closeSubpath()
+                layer.fill(smile, with: .color(.black))
+            case .interrupted:
+                layer.fill(pxRect(15.1, 14.9, 1.8, 0.8), with: .color(.black))
+            }
         }
-
-        // Round cat head
-        let headRect = CGRect(x: cx - 7.6, y: cy - 7.2, width: 15.2, height: 11.8)
-        let headPath = Path(ellipseIn: headRect)
-        if silhouette {
-            layer.fill(headPath, with: .color(.white))
-            return
-        }
-
-        layer.fill(
-            headPath,
-            with: .linearGradient(
-                Gradient(colors: [catLight, catBlue, catDark]),
-                startPoint: CGPoint(x: headRect.minX, y: headRect.minY),
-                endPoint: CGPoint(x: headRect.maxX, y: headRect.maxY)
-            )
-        )
-        layer.stroke(headPath, with: .color(.black.opacity(0.45)), lineWidth: 0.7)
-
-        // Cat face expressions by phase
-        let eyeY = cy - 0.8
-        switch phase {
-        case .done:
-            // Happy ^ ^ eyes
-            var lEye = Path()
-            lEye.move(to: CGPoint(x: cx - 4.5, y: eyeY + 0.6))
-            lEye.addLine(to: CGPoint(x: cx - 3.2, y: eyeY - 0.9))
-            lEye.addLine(to: CGPoint(x: cx - 1.9, y: eyeY + 0.6))
-            layer.stroke(lEye, with: .color(.black), lineWidth: 1.2)
-
-            var rEye = Path()
-            rEye.move(to: CGPoint(x: cx + 1.9, y: eyeY + 0.6))
-            rEye.addLine(to: CGPoint(x: cx + 3.2, y: eyeY - 0.9))
-            rEye.addLine(to: CGPoint(x: cx + 4.5, y: eyeY + 0.6))
-            layer.stroke(rEye, with: .color(.black), lineWidth: 1.2)
-        case .interrupted:
-            // Sleepy closed eyes — —
-            layer.fill(pxRect(cx - 4.6, eyeY, 2.8, 1.1), with: .color(.black))
-            layer.fill(pxRect(cx + 1.8, eyeY, 2.8, 1.1), with: .color(.black))
-        case .start, .tool:
-            // Cute alert eyes (occasional blink)
-            let blinking = !reduced && sin(t * 2.2) > 0.94
-            let eh: CGFloat = blinking ? 1.0 : 2.1
-            layer.fill(Path(ellipseIn: CGRect(x: cx - 4.4, y: eyeY - eh / 2, width: 2.2, height: eh)), with: .color(.black))
-            layer.fill(Path(ellipseIn: CGRect(x: cx + 2.2, y: eyeY - eh / 2, width: 2.2, height: eh)), with: .color(.black))
-        }
-
-        // Tiny white cheek dots + cute nose
-        layer.fill(Path(ellipseIn: CGRect(x: cx - 5.6, y: eyeY + 1.4, width: 1.5, height: 1.5)), with: .color(.white.opacity(0.85)))
-        layer.fill(Path(ellipseIn: CGRect(x: cx + 4.1, y: eyeY + 1.4, width: 1.5, height: 1.5)), with: .color(.white.opacity(0.85)))
-        layer.fill(Path(ellipseIn: CGRect(x: cx - 0.9, y: eyeY + 1.2, width: 1.8, height: 1.3)), with: .color(.black))
     }
 }
 
