@@ -193,12 +193,27 @@ struct SettingsView: View {
     private var detailPane: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(nav.selected.rawValue)
-                        .font(.system(size: 20, weight: .bold))
-                    Text(nav.selected.subtitle)
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
+                HStack {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(nav.selected.rawValue)
+                            .font(.system(size: 20, weight: .bold))
+                        if nav.selected == .about {
+                            Text("Happybar · Version \(AppVersion.current)")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text(nav.selected.subtitle)
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    if nav.selected == .about {
+                        Spacer()
+                        Button("Check for Updates") {
+                            UpdateChecker.shared.checkForUpdates(userInitiated: true)
+                        }
+                        .controlSize(.small)
+                    }
                 }
                 .padding(.bottom, 2)
 
@@ -227,7 +242,7 @@ struct SettingsView: View {
             SettingsCard(title: "Notch Interaction") {
                 ToggleRow(
                     title: "Open on mouse hover",
-                    subtitle: "Automatically expand when moving cursor to the notch",
+                    subtitle: "Expand when the pointer reaches the notch.",
                     isOn: $settings.openOnHover
                 )
                 Divider().opacity(0.35)
@@ -251,19 +266,19 @@ struct SettingsView: View {
             }
 
             SettingsCard(title: "Display Mode") {
-        Picker("UI Mode", selection: $settings.notchUIMode) {
-            ForEach(NotchUIMode.allCases) { mode in
-                Text(mode.rawValue).tag(mode)
+                Picker("Display mode", selection: $settings.notchUIMode) {
+                    ForEach(NotchUIMode.allCases) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                Text("Auto uses the notch when available and a pill on other displays.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        Text("Auto detects whether this Mac has a notch and switches between notch and pill UI.")
-            .font(.system(size: 11))
-            .foregroundStyle(.secondary)
-    }
 
-    SettingsCard(title: "Appearance & System") {
+            SettingsCard(title: "Appearance & System") {
                 ToggleRow(
                     title: "Haptic feedback",
                     subtitle: "Subtle trackpad tap when opening or pressing controls",
@@ -278,9 +293,9 @@ struct SettingsView: View {
                 Divider().opacity(0.35)
                 HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Low battery Notch alert (40%)")
+                        Text("Low battery alert")
                             .font(.system(size: 13, weight: .medium))
-                        Text("Pop up a gentle reminder from the notch when battery drops to 40%")
+                        Text("Show a reminder at 40% battery.")
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                     }
@@ -290,7 +305,7 @@ struct SettingsView: View {
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
-                    Toggle("", isOn: $settings.lowBatteryAlertEnabled)
+                    Toggle("Low battery alert", isOn: $settings.lowBatteryAlertEnabled)
                         .toggleStyle(.switch)
                         .labelsHidden()
                 }
@@ -320,21 +335,21 @@ struct SettingsView: View {
 
     private var mediaContent: some View {
         VStack(spacing: 14) {
-            SettingsCard(title: "When Not Hovering") {
+            SettingsCard(title: "Playback Appearance") {
                 ToggleRow(
-                    title: "Live Activity in collapsed notch",
-                    subtitle: "Show mini album art & audio visualizer while YouTube/Music plays",
+                    title: "Live Activity",
+                    subtitle: "Show artwork and the visualizer in the collapsed notch.",
                     isOn: $settings.showLiveActivity
                 )
                 Divider().opacity(0.35)
                 ToggleRow(
-                    title: "Sneak Peek on track change",
-                    subtitle: "Briefly display the new song title for 3 seconds",
+                    title: "Track change banner",
+                    subtitle: "Show the new title for three seconds.",
                     isOn: $settings.showSneakPeek
                 )
                 Divider().opacity(0.35)
                 ToggleRow(
-                    title: "Album art ambient glow",
+                    title: "Album art glow",
                     subtitle: "Soft colored glow behind artwork in the Media tab",
                     isOn: $settings.showAlbumArtGlow
                 )
@@ -342,7 +357,7 @@ struct SettingsView: View {
 
             SettingsCard(title: "Audio Visualizer Style") {
                 HStack(spacing: 14) {
-                    Picker("", selection: $settings.visualizerColorMode) {
+                    Picker("Visualizer style", selection: $settings.visualizerColorMode) {
                         ForEach(VisualizerColorMode.allCases) { mode in
                             Text(mode.rawValue).tag(mode)
                         }
@@ -350,13 +365,11 @@ struct SettingsView: View {
                     .pickerStyle(.segmented)
                     .labelsHidden()
 
-                    HStack(spacing: 8) {
-                        AudioVisualizerView(
-                            isPlaying: true,
-                            colorMode: settings.visualizerColorMode,
-                            barCount: 5
-                        )
-                    }
+                    AudioVisualizerView(
+                        isPlaying: true,
+                        colorMode: settings.visualizerColorMode,
+                        barCount: 5
+                    )
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                     .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.black))
@@ -371,17 +384,13 @@ struct SettingsView: View {
         VStack(spacing: 14) {
             if !axStatus.isTrusted {
                 SettingsCard(title: "Accessibility Required") {
-                    HStack(spacing: 10) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("ต้องอนุญาตสิทธิ์ Accessibility ให้ Happybar ก่อน")
-                                .font(.system(size: 12.5, weight: .semibold))
-                            Text("ระบบต้องการสิทธิ์นี้เพื่อปรับแสง/เสียง/ไฟคีย์บอร์ดจากการเลื่อนขอบ Trackpad (หากเคยเปิดไว้แล้วให้ลบแล้วเพิ่มใหม่หลังอัปเดต)")
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label("อนุญาตให้ Happybar ใช้ Accessibility", systemImage: "exclamationmark.triangle")
+                            .font(.headline)
+                        Text("ใช้สำหรับปรับแสง เสียง และไฟคีย์บอร์ดจากขอบแทร็กแพด หากเปิดสิทธิ์ไว้แล้วแต่ใช้ไม่ได้หลังอัปเดต ให้ลบ Happybar แล้วเพิ่มใหม่")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                         Button("Open Settings") {
                             let options = ["AXTrustedCheckOptionPrompt" as CFString: true] as CFDictionary
                             _ = AXIsProcessTrustedWithOptions(options)
@@ -403,11 +412,11 @@ struct SettingsView: View {
                     axStatus.refresh()
                 }
 
-            SettingsCard(title: "Trackpad Edge Gestures (MacbookHub)") {
+            SettingsCard(title: "Trackpad Gestures") {
                 HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            Text("Enable Trackpad Gestures")
+                            Text("Enable edge gestures")
                                 .font(.system(size: 13, weight: .medium))
                             Circle()
                                 .fill(trackpad.isRunning ? Color.green : Color.gray.opacity(0.5))
@@ -416,12 +425,12 @@ struct SettingsView: View {
                                 .font(.system(size: 10.5, weight: .medium))
                                 .foregroundStyle(trackpad.isRunning ? .green : .secondary)
                         }
-                        Text("Slide along MacBook trackpad edges for Brightness, Volume, Keyboard Backlight & Media")
+                        Text("Use the trackpad edges for brightness, volume, keyboard light and playback.")
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Toggle("", isOn: $trackpad.isEnabled)
+                    Toggle("Enable edge gestures", isOn: $trackpad.isEnabled)
                         .toggleStyle(.switch)
                         .labelsHidden()
                 }
@@ -453,7 +462,7 @@ struct SettingsView: View {
                 )
                 Divider().opacity(0.35)
                 ToggleRow(
-                    title: "Bottom Center Double-Tap → Play / Pause",
+                    title: "Play or pause",
                     subtitle: "Double-tap the middle of the bottom edge",
                     isOn: $trackpad.bottomCentrePlayPause
                 )
@@ -488,7 +497,7 @@ struct SettingsView: View {
                     Text("Trackpad haptic ticks")
                         .font(.system(size: 13, weight: .medium))
                     Spacer()
-                    Picker("", selection: $trackpad.haptics) {
+                    Picker("Trackpad haptic ticks", selection: $trackpad.haptics) {
                         ForEach(HapticStrength.allCases) { level in
                             Text(level.label).tag(level)
                         }
@@ -500,7 +509,7 @@ struct SettingsView: View {
                 Divider().opacity(0.35)
                 ToggleRow(
                     title: "Freeze cursor while sliding",
-                    subtitle: "Keep pointer in place during edge slide (requires Accessibility)",
+                    subtitle: "Keep the pointer in place during edge slides",
                     isOn: $trackpad.pointerHold
                 )
                 Divider().opacity(0.35)
@@ -533,41 +542,12 @@ struct SettingsView: View {
         }
     }
 
-    private func quickHardwareControl(icon: String, label: String, onDown: @escaping () -> Void, onUp: @escaping () -> Void) -> some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 5) {
-                Image(systemName: icon)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                Text(label)
-                    .font(.system(size: 11, weight: .medium))
-            }
-            HStack(spacing: 6) {
-                Button(action: onDown) {
-                    Image(systemName: "minus")
-                        .font(.system(size: 11, weight: .bold))
-                        .frame(width: 32, height: 24)
-                }
-                .buttonStyle(.bordered)
-                Button(action: onUp) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 11, weight: .bold))
-                        .frame(width: 32, height: 24)
-                }
-                .buttonStyle(.bordered)
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.04)))
-    }
-
     private func cornerPickerRow(_ title: String, corner: Corner) -> some View {
         HStack {
             Text(title)
                 .font(.system(size: 12.5, weight: .medium))
             Spacer()
-            Picker("", selection: Binding(
+            Picker(title, selection: Binding(
                 get: { trackpad.cornerAction(for: corner) },
                 set: { trackpad.setCornerAction($0, for: corner) }
             )) {
@@ -593,15 +573,14 @@ struct SettingsView: View {
             }
 
             SettingsCard(title: "Permissions") {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Accessibility")
-                            .font(.system(size: 13, weight: .medium))
-                        Text(axStatus.isTrusted ? "Granted — global shortcuts can be used from other apps." : "Not granted — open System Settings to enable global shortcuts.")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Accessibility")
+                        .font(.system(size: 13, weight: .medium))
+                    Text(axStatus.isTrusted ? "Granted. Shortcuts work across apps." : "Allow Happybar in System Settings to use shortcuts across apps.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+                HStack(spacing: 8) {
                     Button("Request Permission") {
                         // Key is kAXTrustedCheckOptionPrompt's value (global is
                         // not concurrency-safe to reference under Swift 6).
@@ -619,21 +598,16 @@ struct SettingsView: View {
             }
 
             SettingsCard(title: "Command Reference") {
-                ShortcutRow(title: "Toggle Notch Open / Close", keys: ["⌥", "Space"])
-                Divider().opacity(0.35)
-                ShortcutRow(title: "YouTube & Media", keys: ["⌥", "1"])
-                Divider().opacity(0.35)
-                ShortcutRow(title: "File Shelf", keys: ["⌥", "2"])
-                Divider().opacity(0.35)
-                ShortcutRow(title: "Clipboard History", keys: ["⌥", "3"])
-                Divider().opacity(0.35)
-                ShortcutRow(title: "Recent Downloads", keys: ["⌥", "4"])
-                Divider().opacity(0.35)
-                ShortcutRow(title: "AirDrop", keys: ["⌥", "5"])
-                Divider().opacity(0.35)
-                ShortcutRow(title: "Open Settings", keys: ["⌘", ","])
-                Divider().opacity(0.35)
-                ShortcutRow(title: "Close Notch", keys: ["Esc"])
+                VStack(spacing: 6) {
+                    ShortcutRow(title: "Toggle notch", keys: ["⌥", "Space"])
+                    ShortcutRow(title: "YouTube & Media", keys: ["⌥", "1"])
+                    ShortcutRow(title: "File Shelf", keys: ["⌥", "2"])
+                    ShortcutRow(title: "Clipboard History", keys: ["⌥", "3"])
+                    ShortcutRow(title: "Recent Downloads", keys: ["⌥", "4"])
+                    ShortcutRow(title: "AirDrop", keys: ["⌥", "5"])
+                    ShortcutRow(title: "Open Settings", keys: ["⌘", ","])
+                    ShortcutRow(title: "Close Notch", keys: ["Esc"])
+                }
             }
         }
     }
@@ -641,62 +615,39 @@ struct SettingsView: View {
     // MARK: - About
 
     private func deviceRow(label: String, value: String) -> some View {
-        HStack(alignment: .top) {
+        GridRow(alignment: .firstTextBaseline) {
             Text(label)
-                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.secondary)
-                .frame(width: 110, alignment: .leading)
             Text(value)
-                .font(.system(size: 12))
-                .foregroundStyle(.primary)
-                .lineLimit(2)
-            Spacer(minLength: 0)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(label): \(value)")
+    }
+
+    private func actionButton(_ title: String, role: ButtonRole? = nil, action: @escaping () -> Void) -> some View {
+        Button(role: role, action: action) {
+            Text(title)
+                .frame(maxWidth: .infinity)
+                .foregroundStyle(role == .destructive ? Color.red : Color.primary)
+        }
+        .buttonStyle(.bordered)
     }
 
     private var aboutContent: some View {
         VStack(spacing: 14) {
-            SettingsCard(title: "Happybar") {
-                HStack(spacing: 14) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: [Color.blue, Color.purple],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                            .frame(width: 48, height: 48)
-                        Image(systemName: "rectangle.topthird.inset.filled")
-                            .font(.system(size: 22, weight: .semibold))
-                            .foregroundStyle(.white)
-                    }
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Happybar \(AppVersion.current)")
-                            .font(.system(size: 14, weight: .semibold))
-                        Text("Notch utility for macOS — Media, File Shelf, Clipboard & Downloads.")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-
             SettingsCard(title: "This Mac") {
-                deviceRow(label: "Device", value: deviceCheck.info.kind.rawValue)
-                Divider().opacity(0.35)
-                deviceRow(label: "Model", value: deviceCheck.info.modelIdentifier)
-                Divider().opacity(0.35)
-                deviceRow(label: "Chip", value: deviceCheck.info.chip)
-                Divider().opacity(0.35)
-                deviceRow(label: "Architecture", value: deviceCheck.info.architecture)
-                Divider().opacity(0.35)
-                deviceRow(label: "macOS", value: deviceCheck.info.osVersion)
-                Divider().opacity(0.35)
-                deviceRow(label: "Display", value: deviceCheck.info.displayDescription)
+                Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 5) {
+                    deviceRow(label: "Device", value: deviceCheck.info.kind.rawValue)
+                    deviceRow(label: "Model", value: deviceCheck.info.modelIdentifier)
+                    deviceRow(label: "Chip", value: deviceCheck.info.chip)
+                    deviceRow(label: "Architecture", value: deviceCheck.info.architecture)
+                    deviceRow(label: "macOS", value: deviceCheck.info.osVersion)
+                    deviceRow(label: "Display", value: deviceCheck.info.displayDescription)
+                }
+                .font(.callout)
 
+                Divider()
                 HStack(spacing: 10) {
                     Button("Re-check") {
                         deviceCheck.recheck()
@@ -712,99 +663,91 @@ struct SettingsView: View {
                     }
                     .buttonStyle(.bordered)
 
-                    Spacer()
+                    Spacer(minLength: 4)
 
-                    Text("Checked \(deviceCheck.checkedAt.formatted(date: .abbreviated, time: .shortened))")
+                    Text("Checked \(deviceCheck.checkedAt.formatted(date: .omitted, time: .shortened))")
                         .font(.system(size: 10.5))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
+                        .help(deviceCheck.checkedAt.formatted())
                 }
-                .padding(.top, 2)
+                .controlSize(.small)
             }
 
             SettingsCard(title: "Quick Actions") {
-                VStack(spacing: 10) {
-                    HStack(spacing: 10) {
-                        Button("Open Downloads Folder") {
-                            let url = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
-                            if let url { NSWorkspace.shared.open(url) }
-                        }
-                        .buttonStyle(.bordered)
-
-                        Button("Show App in Finder") {
-                            NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
-                        }
-                        .buttonStyle(.bordered)
-                    }
-
-                    HStack(spacing: 10) {
-                        Button("Check for Updates") {
-                            UpdateChecker.shared.checkForUpdates(userInitiated: true)
-                        }
-                        .buttonStyle(.bordered)
-
-                        Button("Uninstall Happybar") {
-                            let alert = NSAlert()
-                            alert.messageText = "Uninstall Happybar?"
-                            alert.informativeText = "This will remove Happybar (at \(Bundle.main.bundleURL.path)) and delete its local data, preferences and login item. This action cannot be undone."
-                            alert.addButton(withTitle: "Uninstall")
-                            alert.addButton(withTitle: "Cancel")
-                            if alert.runModal() == .alertFirstButtonReturn {
-                                // Remove the login item now; the detached script
-                                // below runs after this process exits so deleted
-                                // preferences are not rewritten on termination.
-                                SettingsManager.shared.unregisterLaunchAtLogin()
-
-                                let targetPath = Bundle.main.bundleURL.path
-                                let script = """
-                                sleep 1
-                                LOG=/tmp/happybar_uninstall.log
-                                TARGET="\(targetPath)"
-                                echo "uninstall started: $TARGET" > $LOG
-                                rm -rf "$TARGET" 2>>$LOG
-                                if [ -e "$TARGET" ]; then
-                                  echo "FAILED to remove $TARGET" >> $LOG
-                                  /usr/bin/osascript -e 'display dialog "Happybar could not be removed automatically (permission denied). Please remove it manually from Finder." buttons {"OK"} default button "OK"' >/dev/null 2>&1
-                                  exit 1
-                                fi
-                                /usr/bin/defaults delete com.dompsk.happybar >/dev/null 2>&1 || true
-                                rm -rf "$HOME/Library/Application Support/Happybar" \\
-                                       "$HOME/Library/Caches/com.dompsk.happybar" \\
-                                       "$HOME/Library/Saved Application State/com.dompsk.happybar.savedState" \\
-                                       "$HOME/Library/Preferences/com.dompsk.happybar.plist" \\
-                                       "$HOME/Library/Containers/com.dompsk.happybar"
-                                echo "done" >> $LOG
-                                """
-                                let task = Process()
-                                task.executableURL = URL(fileURLWithPath: "/bin/zsh")
-                                task.arguments = ["-c", script]
-                                try? task.run()
-                                NSApp.terminate(nil)
+                Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+                    GridRow {
+                        actionButton("Open Downloads") {
+                            if let folder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first {
+                                NSWorkspace.shared.open(folder)
                             }
                         }
-                        .buttonStyle(.bordered)
-                        .foregroundStyle(.red)
+                        actionButton("Show App in Finder") {
+                            NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+                        }
                     }
-
-                    HStack(spacing: 10) {
-                        Button("Reset Defaults") {
-                        settings.openOnHover = true
-                        settings.hoverOpenDelay = 0.12
-                        settings.hoverCloseDelay = 0.45
-                        settings.enableHaptics = true
-                        settings.showMenuBarIcon = true
-                        settings.showBatteryInHeader = true
-                        settings.hideInFullscreen = false
-                        settings.showLiveActivity = true
-                        settings.showSneakPeek = true
-                        settings.showAlbumArtGlow = true
-                        settings.visualizerColorMode = .rainbow
-                        settings.enableGlobalShortcut = true
-                        settings.performHaptic(.generic)
+                    Divider().gridCellUnsizedAxes(.horizontal)
+                    GridRow {
+                        actionButton("Reset Defaults", action: resetDefaults)
+                        actionButton("Uninstall Happybar…", role: .destructive, action: uninstallHappybar)
                     }
-                    .buttonStyle(.bordered)
-                }
                 }
             }
+        }
+    }
+
+    private func resetDefaults() {
+        settings.openOnHover = true
+        settings.hoverOpenDelay = 0.12
+        settings.hoverCloseDelay = 0.45
+        settings.enableHaptics = true
+        settings.showMenuBarIcon = true
+        settings.showBatteryInHeader = true
+        settings.hideInFullscreen = false
+        settings.showLiveActivity = true
+        settings.showSneakPeek = true
+        settings.showAlbumArtGlow = true
+        settings.visualizerColorMode = .rainbow
+        settings.enableGlobalShortcut = true
+        settings.performHaptic(.generic)
+    }
+
+    private func uninstallHappybar() {
+        let alert = NSAlert()
+        alert.messageText = "Uninstall Happybar?"
+        alert.informativeText = "This will remove Happybar (at \(Bundle.main.bundleURL.path)) and delete its local data, preferences and login item. This action cannot be undone."
+        alert.addButton(withTitle: "Uninstall")
+        alert.addButton(withTitle: "Cancel")
+        if alert.runModal() == .alertFirstButtonReturn {
+            // Remove the login item now; the detached script
+            // below runs after this process exits so deleted
+            // preferences are not rewritten on termination.
+            SettingsManager.shared.unregisterLaunchAtLogin()
+
+            let targetPath = Bundle.main.bundleURL.path
+            let script = """
+            sleep 1
+            LOG=/tmp/happybar_uninstall.log
+            TARGET="\(targetPath)"
+            echo "uninstall started: $TARGET" > $LOG
+            rm -rf "$TARGET" 2>>$LOG
+            if [ -e "$TARGET" ]; then
+              echo "FAILED to remove $TARGET" >> $LOG
+              /usr/bin/osascript -e 'display dialog "Happybar could not be removed automatically (permission denied). Please remove it manually from Finder." buttons {"OK"} default button "OK"' >/dev/null 2>&1
+              exit 1
+            fi
+            /usr/bin/defaults delete com.dompsk.happybar >/dev/null 2>&1 || true
+            rm -rf "$HOME/Library/Application Support/Happybar" \\
+                   "$HOME/Library/Caches/com.dompsk.happybar" \\
+                   "$HOME/Library/Saved Application State/com.dompsk.happybar.savedState" \\
+                   "$HOME/Library/Preferences/com.dompsk.happybar.plist" \\
+                   "$HOME/Library/Containers/com.dompsk.happybar"
+            echo "done" >> $LOG
+            """
+            let task = Process()
+            task.executableURL = URL(fileURLWithPath: "/bin/zsh")
+            task.arguments = ["-c", script]
+            try? task.run()
+            NSApp.terminate(nil)
         }
     }
 }
@@ -854,7 +797,7 @@ private struct ToggleRow: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Toggle("", isOn: $isOn)
+            Toggle(title, isOn: $isOn)
                 .toggleStyle(.switch)
                 .labelsHidden()
         }
@@ -874,6 +817,7 @@ private struct SliderRow: View {
                 .font(.system(size: 13, weight: .medium))
             Spacer()
             Slider(value: $value, in: range, step: step)
+                .accessibilityLabel(title)
                 .frame(width: 150)
             Text(valueText)
                 .font(.system(size: 11.5, weight: .medium, design: .monospaced))
