@@ -478,7 +478,7 @@ private func drawOpenCode(
         default: // Dance wiggle
             let w = osc(t * 8)
             tilt = w * 9
-            hoverY = -abs(w) * 1.8
+            hoverY = -abs(w) * 1.0
             earL = w * 7
             earR = -w * 7
             leftPaw = w * 1.4
@@ -576,8 +576,8 @@ private func drawOpenCode(
         layer.fill(pxRect(10, 17.0, 12, 1.6), with: .color(dark))
 
         if ideaDots {
-            layer.fill(pxRect(24.6, 0, 1.4, 1.4), with: .color(.yellow))
-            layer.fill(pxRect(26.4, 2.0, 1.4, 1.4), with: .color(.yellow))
+            layer.fill(pxRect(24.4, 1.4, 1.4, 1.4), with: .color(.yellow))
+            layer.fill(pxRect(26.6, 2.9, 1.4, 1.4), with: .color(.yellow))
         }
 
         if !silhouette {
