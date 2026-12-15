@@ -30,8 +30,9 @@ func codexTail(_ path: String) -> Object? {
 }
 
 func codexWindow(transcriptPath: String?, sessionID: String) -> Object? {
-    if let transcriptPath, FileManager.default.fileExists(atPath: transcriptPath) {
-        return codexTail(transcriptPath)
+    if let transcriptPath, FileManager.default.fileExists(atPath: transcriptPath),
+       let window = codexTail(transcriptPath) {
+        return window
     }
     guard !sessionID.isEmpty else { return nil }
     let root = URL(fileURLWithPath: NSHomeDirectory() + "/.codex/sessions")

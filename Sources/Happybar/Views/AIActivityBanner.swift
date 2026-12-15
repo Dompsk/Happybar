@@ -106,13 +106,18 @@ final class AIActivityMonitor: ObservableObject {
     func receive(_ info: [AnyHashable: Any]?) {
         guard let info, let raw = info["provider"] as? String, let provider = AIProvider(rawValue: raw),
               allows(provider), let session = info["session"] as? String, let phase = info["phase"] as? String else { return }
-        if let tokens = info["tokens5h"] as? Int {
-            tokens5h = Int64(tokens)
-        } else if let tokens = info["tokens5h"] as? NSNumber {
-            tokens5h = tokens.int64Value
+        if provider == .opencode {
+            if let tokens = info["tokens5h"] as? Int {
+                tokens5h = Int64(tokens)
+            } else if let tokens = info["tokens5h"] as? NSNumber {
+                tokens5h = tokens.int64Value
+            } else {
+                tokens5h = nil
+            }
         }
+        let now = Date().timeIntervalSince1970
         if let percent = info["used"] as? Double, (0...100).contains(percent),
-           let reset = info["reset"] as? Double, reset > Date().timeIntervalSince1970 {
+           let reset = info["reset"] as? Double, reset.isFinite, reset > now, reset <= now + 604_800 {
             quotas = quotas.filter { $0.value.reset > Date() }
             quotas[key(provider, session)] = (percent, Date(timeIntervalSince1970: reset))
         }
@@ -207,7 +212,7 @@ struct AIActivityBanner: View {
     }
 
     private func countdown(to reset: Date) -> String {
-        let seconds = max(0, Int(reset.timeIntervalSinceNow))
+        let seconds = Int(min(max(reset.timeIntervalSinceNow, 0), 604_800))
         let hours = seconds / 3600
         let minutes = (seconds % 3600) / 60
         return hours > 0 ? "\(hours) ชม. \(minutes) นาที" : "\(minutes) นาที"
