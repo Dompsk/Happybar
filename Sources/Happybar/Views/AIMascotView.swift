@@ -24,7 +24,7 @@ private final class MascotTimingState: ObservableObject {
 
 /// Pure SwiftUI vector/pixel-grid mascot view rendered at 32×30 pt on a transparent background.
 /// Supports Claude (terracotta pixel crab + hammer), Codex (retro CRT desktop),
-/// OpenCode (winged blue pixel cat), and Gemini (sparkling 8-point pixel star + orbiting mini stars).
+/// OpenCode (winged blue pixel cat), and Gemini (smooth blue→purple gradient sparkle + twinkling/orbiting mini-sparkles, burst on done).
 struct AIMascotView: View {
     let provider: AIProvider
     let phase: AIMascotPhase
@@ -591,7 +591,7 @@ private func drawOpenCode(
     }
 }
 
-// MARK: - 4. Gemini (Sparkling 8-Point Pixel Star in Ice-Blue Gradient + Orbiting Twinkling Mini Stars)
+// MARK: - 4. Gemini (Smooth blue→purple gradient sparkle + twinkling/orbiting mini-sparkles, burst on done)
 
 private func drawGemini(
     in ctx: inout GraphicsContext,
@@ -603,132 +603,167 @@ private func drawGemini(
 ) {
     let cx = size.width * 0.5
     let cy = size.height * 0.5
+    let centre = CGPoint(x: cx, y: cy)
+    let stretch: CGFloat = 1.12
 
-    var mainRotDeg: Double = 0
-    var pulseScale: CGFloat = 1.0
-    var sparkleBoost: Double = 0.7
+    let sky = Color(red: 0.35, green: 0.62, blue: 1.00)
+    let violet = Color(red: 0.62, green: 0.45, blue: 0.98)
+    let highlight = Color(red: 0.85, green: 0.80, blue: 1.00)
+    let greyLight = Color(red: 0.62, green: 0.64, blue: 0.70)
+    let greyDark = Color(red: 0.45, green: 0.47, blue: 0.55)
+    let twinkleTint = Color(red: 0.82, green: 0.96, blue: 1.00)
+
+    // Concave 4-point sparkle: quad curves bow toward the centre between tips.
+    func sparklePath(center: CGPoint, outerR: CGFloat, innerR: CGFloat, rotDeg: Double, yStretch: CGFloat) -> Path {
+        let rot = rotDeg * .pi / 180
+        let cosR = CGFloat(cos(rot))
+        let sinR = CGFloat(sin(rot))
+        func point(_ r: CGFloat, _ angle: Double) -> CGPoint {
+            let lx = r * CGFloat(cos(angle))
+            let ly = r * CGFloat(sin(angle)) * yStretch
+            return CGPoint(x: center.x + lx * cosR - ly * sinR, y: center.y + lx * sinR + ly * cosR)
+        }
+        func bow(_ p: CGPoint) -> CGPoint {
+            CGPoint(x: center.x + (p.x - center.x) * 0.35, y: center.y + (p.y - center.y) * 0.35)
+        }
+        let outer = (0..<4).map { point(outerR, -Double.pi / 2 + Double($0) * Double.pi / 2) }
+        let inner = (0..<4).map { point(innerR, -Double.pi / 4 + Double($0) * Double.pi / 2) }
+        var path = Path()
+        path.move(to: outer[0])
+        for i in 0..<4 {
+            path.addQuadCurve(to: inner[i], control: bow(inner[i]))
+            path.addQuadCurve(to: outer[(i + 1) % 4], control: bow(inner[i]))
+        }
+        path.closeSubpath()
+        return path
+    }
+
+    var scale: CGFloat = 1.0
+    var elong: CGFloat = 1.0
+    var rotDeg: Double = 0
+    var driftDeg: Double = -45
+    var twinkleSpeed: Double = 3.2
+    var sparkleBoost: Double = 0.8
+    var orbitSpeed: Double = 0
+    var burstP: Double = 1
     var alpha: Double = 1.0
 
     switch phase {
     case .start:
-        // Gentle shimmer + slow sparkle breathe
-        let wave = reduced ? 0.5 : sin(t * 3.0)
-        mainRotDeg = wave * 6.0
-        pulseScale = 0.96 + CGFloat(wave * 0.05)
-        sparkleBoost = 0.65 + 0.35 * (wave * 0.5 + 0.5)
+        let breathe = sin(t * 2.4)
+        scale = 1.0 + 0.05 * CGFloat(breathe)
+        rotDeg = 4.0 * sin(t * 1.8)
+        driftDeg = t * 20
+        twinkleSpeed = 3.2
+        sparkleBoost = 0.825 + 0.175 * breathe
+        orbitSpeed = 0.9
     case .tool:
-        // Lively sparkling rotation + bright shimmering pulse
-        let spin = reduced ? 12.0 : t * 42.0
-        mainRotDeg = spin
-        pulseScale = 1.0 + CGFloat(sin(t * 7.5) * 0.07)
+        rotDeg = t * 55
+        elong = 1.0 + 0.10 * CGFloat(sin(t * 9))
+        driftDeg = t * 20
+        twinkleSpeed = 7.5
         sparkleBoost = 1.0
+        orbitSpeed = 2.2
     case .done:
-        // Aligns upright cleanly with a crisp bright sparkle flash
-        let p = reduced ? 1.0 : min(1.0, t / 0.55)
-        let settle = 1.0 - pow(1.0 - p, 3.0)
-        mainRotDeg = (1.0 - settle) * 20.0
-        pulseScale = 1.0 + CGFloat(sin(p * .pi) * 0.12)
-        sparkleBoost = 1.0
+        burstP = reduced ? 1.0 : min(1.0, t / 1.1)
+        let settle = 1.0 - pow(1.0 - burstP, 3.0)
+        scale = 1.0 + 0.18 * CGFloat(sin(burstP * .pi))
+        rotDeg = 15.0 * (1.0 - settle)
+        twinkleSpeed = 3.2 + 2.0 * (1.0 - burstP)
+        sparkleBoost = 0.8 + 0.2 * (1.0 - burstP)
     case .interrupted:
-        mainRotDeg = 12.0
-        pulseScale = 0.88
-        sparkleBoost = 0.25
+        scale = 0.85
+        rotDeg = -12
         alpha = 0.65
     }
 
-    // Helper: draw one stepped pixel ray pointing upward from center (like reference image 1)
-    func drawSteppedRay(length: CGFloat, halfW: CGFloat, angleDeg: Double, in layer: inout GraphicsContext) {
-        layer.drawLayer { rLayer in
-            rLayer.translateBy(x: cx, y: cy)
-            rLayer.rotate(by: .degrees(angleDeg))
+    let isInterrupted = phase == .interrupted
+    let detail = !silhouette && !isInterrupted
+    let mainOuter = 11.5 * scale * elong
+    let mainInner = 11.5 * 0.16 * scale
 
-            // Stepped pixel silhouette (left lit half + right deeper blue half)
-            let steps: [(y0: CGFloat, y1: CGFloat, w: CGFloat)] = [
-                (1.6, length * 0.32, halfW * 0.65),
-                (length * 0.32, length * 0.58, halfW),
-                (length * 0.58, length * 0.82, halfW * 0.55),
-                (length * 0.82, length, halfW * 0.26)
-            ]
-
-            for step in steps {
-                let leftBox = Path(CGRect(x: -step.w, y: -step.y1, width: step.w, height: step.y1 - step.y0))
-                let rightBox = Path(CGRect(x: 0, y: -step.y1, width: step.w, height: step.y1 - step.y0))
-                if silhouette {
-                    rLayer.fill(leftBox, with: .color(.white))
-                    rLayer.fill(rightBox, with: .color(.white))
-                } else {
-                    // Ice-blue / cyan gradient (bright left facet, deeper sapphire right facet)
-                    rLayer.fill(
-                        leftBox,
-                        with: .linearGradient(
-                            Gradient(colors: [
-                                Color(red: 0.84, green: 0.97, blue: 1.00),
-                                Color(red: 0.38, green: 0.82, blue: 1.00)
-                            ]),
-                            startPoint: CGPoint(x: 0, y: -length),
-                            endPoint: CGPoint(x: 0, y: -1.5)
-                        )
-                    )
-                    rLayer.fill(
-                        rightBox,
-                        with: .linearGradient(
-                            Gradient(colors: [
-                                Color(red: 0.28, green: 0.68, blue: 0.98),
-                                Color(red: 0.12, green: 0.38, blue: 0.82)
-                            ]),
-                            startPoint: CGPoint(x: 0, y: -length),
-                            endPoint: CGPoint(x: 0, y: -1.5)
-                        )
-                    )
-                }
-            }
-        }
+    let gradAngle = driftDeg * .pi / 180
+    let gradRadius: CGFloat = 12
+    let gradStart = CGPoint(x: cx + CGFloat(cos(gradAngle)) * gradRadius, y: cy + CGFloat(sin(gradAngle)) * gradRadius)
+    let gradEnd = CGPoint(x: cx - CGFloat(cos(gradAngle)) * gradRadius, y: cy - CGFloat(sin(gradAngle)) * gradRadius)
+    let starShading: GraphicsContext.Shading
+    if silhouette {
+        starShading = .color(.white)
+    } else {
+        starShading = .linearGradient(
+            Gradient(colors: isInterrupted ? [greyLight, greyDark] : [sky, violet, highlight]),
+            startPoint: gradStart,
+            endPoint: gradEnd
+        )
     }
 
     ctx.drawLayer { layer in
         layer.opacity = alpha
 
-        // Twinkling surrounding mini-stars (ดาวรอบข้างวิบวับๆ)
-        if !silhouette {
-            let miniStars: [(x: CGFloat, y: CGFloat, phaseOffset: Double, maxR: CGFloat)] = [
+        // 1. Soft outer glow
+        if detail {
+            let glowPath = sparklePath(center: centre, outerR: mainOuter * 1.35, innerR: mainInner * 1.35, rotDeg: rotDeg, yStretch: stretch)
+            layer.fill(glowPath, with: .color(violet.opacity(0.35 * sparkleBoost)))
+        }
+
+        // 2. Done glow ring and 3. radiating burst sparkles
+        if phase == .done && !silhouette && burstP < 1 {
+            let ringR = CGFloat(4 + 10 * burstP)
+            let ring = Path(ellipseIn: CGRect(x: cx - ringR, y: cy - ringR, width: ringR * 2, height: ringR * 2))
+            layer.stroke(ring, with: .color(sky.opacity((1 - burstP) * 0.8)), lineWidth: 1.2)
+
+            let dist = CGFloat(3 + 9 * burstP)
+            let burstR = CGFloat(1.6 * (1 - burstP) + 0.4)
+            for i in 0..<6 {
+                let a = (Double(i) * 60 + 15) * .pi / 180
+                let pos = CGPoint(x: cx + CGFloat(cos(a)) * dist, y: cy + CGFloat(sin(a)) * dist)
+                layer.fill(
+                    sparklePath(center: pos, outerR: burstR, innerR: burstR * 0.25, rotDeg: 0, yStretch: 1),
+                    with: .color(highlight.opacity(1 - burstP))
+                )
+            }
+        }
+
+        if detail {
+            // 4. Corner twinkles, phase-offset so they shimmer independently
+            let corners: [(x: CGFloat, y: CGFloat, offset: Double, maxR: CGFloat)] = [
                 (cx - 12.2, cy - 10.5, 0.0, 2.2),
                 (cx + 12.4, cy - 9.8, 1.7, 2.0),
                 (cx + 11.8, cy + 10.4, 3.1, 2.3),
-                (cx - 11.8, cy + 10.0, 4.6, 1.9)
+                (cx - 11.8, cy + 10.0, 4.6, 2.4)
             ]
-            for ms in miniStars {
-                let tw = reduced ? 0.8 : (sin(t * 5.2 + ms.phaseOffset) * 0.5 + 0.5)
+            for corner in corners {
+                let tw = sin(t * twinkleSpeed + corner.offset) * 0.5 + 0.5
                 let op = tw * sparkleBoost
-                if op > 0.12 {
-                    let r = ms.maxR * CGFloat(0.55 + 0.45 * tw)
-                    var mini = Path()
-                    mini.move(to: CGPoint(x: ms.x, y: ms.y - r))
-                    mini.addLine(to: CGPoint(x: ms.x, y: ms.y + r))
-                    mini.move(to: CGPoint(x: ms.x - r, y: ms.y))
-                    mini.addLine(to: CGPoint(x: ms.x + r, y: ms.y))
-                    layer.stroke(mini, with: .color(Color(red: 0.82, green: 0.96, blue: 1.0).opacity(op)), lineWidth: 1.0)
-                    layer.fill(Path(CGRect(x: ms.x - 0.7, y: ms.y - 0.7, width: 1.4, height: 1.4)), with: .color(.white.opacity(op)))
+                guard op > 0.12 else { continue }
+                let r = corner.maxR * CGFloat(0.55 + 0.45 * tw)
+                layer.fill(
+                    sparklePath(center: CGPoint(x: corner.x, y: corner.y), outerR: r, innerR: r * 0.25, rotDeg: 0, yStretch: 1),
+                    with: .color(twinkleTint.opacity(op))
+                )
+            }
+
+            // 5. Orbiting mini-sparkles (start/tool only)
+            if orbitSpeed > 0 {
+                for k in 0..<2 {
+                    let a = t * orbitSpeed + Double(k) * .pi
+                    let pos = CGPoint(x: cx + CGFloat(cos(a)) * 12, y: cy + CGFloat(sin(a)) * 10)
+                    layer.fill(
+                        sparklePath(center: pos, outerR: 1.5, innerR: 0.375, rotDeg: t * 90, yStretch: 1),
+                        with: .color(twinkleTint.opacity(0.9))
+                    )
                 }
             }
         }
 
-        // Main 8-point stepped pixel star
-        layer.translateBy(x: cx, y: cy)
-        layer.scaleBy(x: pulseScale, y: pulseScale)
-        layer.rotate(by: .degrees(mainRotDeg))
-        layer.translateBy(x: -cx, y: -cy)
+        // 6. Main gradient sparkle
+        let mainPath = sparklePath(center: centre, outerR: mainOuter, innerR: mainInner, rotDeg: rotDeg, yStretch: stretch)
+        layer.fill(mainPath, with: starShading)
 
-        // 4 diagonal secondary stepped rays (45°, 135°, 225°, 315°)
-        for deg in [45.0, 135.0, 225.0, 315.0] {
-            drawSteppedRay(length: 8.6, halfW: 1.6, angleDeg: deg, in: &layer)
-        }
-        // 4 cardinal primary stepped rays (0°, 90°, 180°, 270°)
-        for deg in [0.0, 90.0, 180.0, 270.0] {
-            drawSteppedRay(length: 12.6, halfW: 2.5, angleDeg: deg, in: &layer)
-        }
-
-        // Crisp glowing center pixel
-        let coreColor = silhouette ? Color.white : Color.white.opacity(0.95)
-        layer.fill(Path(CGRect(x: cx - 1.2, y: cy - 1.2, width: 2.4, height: 2.4)), with: .color(coreColor))
+        // 7. Bright core
+        layer.fill(
+            Path(ellipseIn: CGRect(x: cx - 1.6, y: cy - 1.6, width: 3.2, height: 3.2)),
+            with: .color(.white.opacity(silhouette ? 1.0 : 0.95))
+        )
     }
 }
