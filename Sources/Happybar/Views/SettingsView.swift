@@ -276,6 +276,25 @@ struct SettingsView: View {
                     isOn: $settings.showBatteryInHeader
                 )
                 Divider().opacity(0.35)
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Low battery Notch alert (40%)")
+                            .font(.system(size: 13, weight: .medium))
+                        Text("Pop up a gentle reminder from the notch when battery drops to 40%")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Test") {
+                        BatteryMonitor.shared.previewLowBatteryAlert()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    Toggle("", isOn: $settings.lowBatteryAlertEnabled)
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                }
+                Divider().opacity(0.35)
                 ToggleRow(
                     title: "Show Menu Bar icon",
                     subtitle: "Quick access menu in the macOS top bar",

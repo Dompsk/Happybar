@@ -54,6 +54,12 @@ struct ContentView: View {
             default: return 660
             }
         }
+        if appState.isChargingBannerVisible {
+            return 340
+        }
+        if appState.isLowBatteryBannerVisible {
+            return 350
+        }
         if appState.isSneakPeekVisible && np.hasTrack {
             return 380
         }
@@ -83,6 +89,12 @@ struct ContentView: View {
             default: base = 205
             }
             return base + extraTop
+        }
+        if appState.isChargingBannerVisible {
+            return 64
+        }
+        if appState.isLowBatteryBannerVisible {
+            return 64
         }
         if appState.isSneakPeekVisible && np.hasTrack {
             return 58
@@ -162,19 +174,13 @@ struct ContentView: View {
             .background(
                 currentShape
                     .fill(Color.black)
-                    .shadow(
-                        color: .black.opacity(appState.isExpanded ? 0.55 : 0.32),
-                        radius: appState.isExpanded ? 18 : 6,
-                        x: 0,
-                        y: appState.isExpanded ? 8 : 2
-                    )
             )
             .clipShape(currentShape)
             .shadow(
-                color: .black.opacity(appState.isExpanded ? 0.90 : 0.55),
-                radius: appState.isExpanded ? 40 : 14,
+                color: .black.opacity(appState.isExpanded ? 0.30 : 0.22),
+                radius: appState.isExpanded ? 22 : 8,
                 x: 0,
-                y: appState.isExpanded ? 16 : 4
+                y: appState.isExpanded ? 10 : 3
             )
             .contentShape(currentShape)
             .onHover { hovering in
@@ -185,6 +191,8 @@ struct ContentView: View {
             .animation(.spring(response: 0.36, dampingFraction: 0.82), value: youtubeShowCalendar)
             .animation(.spring(response: 0.38, dampingFraction: 0.82), value: showLiveActivity)
             .animation(.spring(response: 0.38, dampingFraction: 0.82), value: appState.isSneakPeekVisible)
+            .animation(.spring(response: 0.42, dampingFraction: 0.78), value: appState.isLowBatteryBannerVisible)
+            .animation(.spring(response: 0.42, dampingFraction: 0.76), value: appState.isChargingBannerVisible)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
@@ -240,8 +248,40 @@ struct ContentView: View {
             }
             .frame(height: 32)
 
-            // Sneak Peek strip when a new track starts playing while not hovering
-            if appState.isSneakPeekVisible && np.hasTrack {
+            // Charging Connected Banner (smooth green glow animation when charger is plugged in)
+            if appState.isChargingBannerVisible {
+                ChargingBannerView(percentage: appState.chargingBannerPercentage)
+                    .padding(.horizontal, 18)
+                    .padding(.bottom, 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            } else if appState.isLowBatteryBannerVisible {
+                HStack(spacing: 10) {
+                    BatteryIconView(percentage: appState.lowBatteryBannerPercentage, isCharging: false)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("แบตเตอรี่เหลือ \(appState.lowBatteryBannerPercentage)%")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(.white)
+                        Text("ใกล้หมดแล้ว ควรเสียบสายชาร์จ")
+                            .font(.system(size: 9.5))
+                            .foregroundStyle(.orange.opacity(0.9))
+                    }
+                    Spacer()
+                    Button {
+                        appState.dismissLowBatteryBanner()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.white.opacity(0.6))
+                            .frame(width: 20, height: 20)
+                            .background(Circle().fill(Color.white.opacity(0.1)))
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(NotchPressButtonStyle())
+                }
+                .padding(.horizontal, 18)
+                .padding(.bottom, 8)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            } else if appState.isSneakPeekVisible && np.hasTrack {
                 HStack(spacing: 8) {
                     Text(np.title.isEmpty ? "Now Playing" : np.title)
                         .font(.system(size: 11, weight: .semibold))
@@ -413,6 +453,48 @@ struct ContentView: View {
 
 private final class ButtonHoverState: ObservableObject {
     @Published var isHovered = false
+}
+
+private final class ChargingPulseState: ObservableObject {
+    @Published var pulse = false
+}
+
+private struct ChargingBannerView: View {
+    let percentage: Int
+    @StateObject private var anim = ChargingPulseState()
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ZStack {
+                Circle()
+                    .fill(Color.green.opacity(anim.pulse ? 0.28 : 0.12))
+                    .frame(width: 28, height: 28)
+                    .scaleEffect(anim.pulse ? 1.18 : 0.92)
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.green)
+                    .shadow(color: .green.opacity(0.8), radius: anim.pulse ? 6 : 2)
+                    .scaleEffect(anim.pulse ? 1.1 : 0.95)
+            }
+            .animation(.easeInOut(duration: 0.75).repeatForever(autoreverses: true), value: anim.pulse)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text("กำลังชาร์จแบตเตอรี่ \(percentage)%")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(.white)
+                Text("เชื่อมต่อสายชาร์จเรียบร้อยแล้ว")
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(.green.opacity(0.9))
+            }
+
+            Spacer()
+
+            BatteryIconView(percentage: percentage, isCharging: true)
+        }
+        .onAppear {
+            anim.pulse = true
+        }
+    }
 }
 
 private struct BatteryIconView: View {

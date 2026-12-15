@@ -21,9 +21,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var localKeyMonitor: Any?
     private var axPollTimer: Timer?
 
-    // Fixed panel size large enough for expanded states so SwiftUI animates smoothly without AppKit frame jitter
-    private let panelWidth: CGFloat = 800
-    private let panelHeight: CGFloat = 490
+    // Fixed panel size large enough for expanded states + generous shadow bleed so shadows never clip
+    private let panelWidth: CGFloat = 920
+    private let panelHeight: CGFloat = 580
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         diagLog.debug("launch AXtrusted=\(AXIsProcessTrusted(), privacy: .public) enableGlobalShortcut=\(SettingsManager.shared.enableGlobalShortcut, privacy: .public) openOnHover=\(SettingsManager.shared.openOnHover, privacy: .public) hoverOpenDelay=\(SettingsManager.shared.hoverOpenDelay, privacy: .public) hoverCloseDelay=\(SettingsManager.shared.hoverCloseDelay, privacy: .public) hideInFullscreen=\(SettingsManager.shared.hideInFullscreen, privacy: .public) notchUIMode=\(SettingsManager.shared.notchUIModeRaw, privacy: .public)")

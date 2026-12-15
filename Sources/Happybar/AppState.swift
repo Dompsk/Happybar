@@ -12,6 +12,10 @@ final class AppState: ObservableObject {
     @Published var isExpanded: Bool = false
     @Published var isPinned: Bool = false
     @Published var isSneakPeekVisible: Bool = false
+    @Published var isLowBatteryBannerVisible: Bool = false
+    @Published var lowBatteryBannerPercentage: Int = 40
+    @Published var isChargingBannerVisible: Bool = false
+    @Published var chargingBannerPercentage: Int = 100
 
     /// Bumped on every explicit open/close request. Hover-scheduled work
     /// captures the value when scheduled and aborts if it changed meanwhile,
@@ -20,6 +24,8 @@ final class AppState: ObservableObject {
     private(set) var intentGeneration: UInt64 = 0
 
     private var sneakPeekTask: Task<Void, Never>?
+    private var lowBatteryTask: Task<Void, Never>?
+    private var chargingTask: Task<Void, Never>?
 
     private init() {}
 
@@ -73,6 +79,47 @@ final class AppState: ObservableObject {
             guard !Task.isCancelled else { return }
             withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) {
                 self?.isSneakPeekVisible = false
+            }
+        }
+    }
+
+    func triggerLowBatteryBanner(percentage: Int, duration: Double = 5.5) {
+        lowBatteryTask?.cancel()
+        lowBatteryBannerPercentage = percentage
+        SettingsManager.shared.performHaptic(.levelChange)
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
+            isLowBatteryBannerVisible = true
+        }
+        lowBatteryTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(duration))
+            guard !Task.isCancelled else { return }
+            withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) {
+                self?.isLowBatteryBannerVisible = false
+            }
+        }
+    }
+
+    func dismissLowBatteryBanner() {
+        lowBatteryTask?.cancel()
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+            isLowBatteryBannerVisible = false
+        }
+    }
+
+    func triggerChargingBanner(percentage: Int, duration: Double = 3.8) {
+        lowBatteryTask?.cancel()
+        chargingTask?.cancel()
+        chargingBannerPercentage = percentage
+        SettingsManager.shared.performHaptic(.alignment)
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.76)) {
+            isLowBatteryBannerVisible = false
+            isChargingBannerVisible = true
+        }
+        chargingTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(duration))
+            guard !Task.isCancelled else { return }
+            withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) {
+                self?.isChargingBannerVisible = false
             }
         }
     }

@@ -11,9 +11,14 @@ final class BatteryMonitor: ObservableObject {
     @Published var hasBattery: Bool = false
 
     private var timer: Timer?
+    private var powerSourceRunLoopSource: CFRunLoopSource?
+    private var hasNotifiedLowBattery: Bool = false
+    private var hasInitializedChargingState: Bool = false
+    private var previousIsCharging: Bool = false
 
     private init() {
         update()
+        installPowerSourceObserver()
         let t = Timer.scheduledTimer(withTimeInterval: 30.0, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.update()
@@ -21,6 +26,18 @@ final class BatteryMonitor: ObservableObject {
         }
         t.tolerance = 5.0
         timer = t
+    }
+
+    private func installPowerSourceObserver() {
+        let callback: IOPowerSourceCallbackType = { _ in
+            Task { @MainActor in
+                BatteryMonitor.shared.update()
+            }
+        }
+        if let source = IOPSNotificationCreateRunLoopSource(callback, nil)?.takeRetainedValue() {
+            CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+            powerSourceRunLoopSource = source
+        }
     }
 
     func update() {
@@ -43,9 +60,46 @@ final class BatteryMonitor: ObservableObject {
                 if let state = desc[kIOPSPowerSourceStateKey] as? String {
                     isCharging = (state == kIOPSACPowerValue) || ((desc[kIOPSIsChargingKey] as? Bool) ?? false)
                 }
+                checkLowBatteryAlert()
                 return
             }
         }
         hasBattery = false
+    }
+
+    private func checkLowBatteryAlert() {
+        guard hasBattery else { return }
+
+        // Auto-detect charger plug-in transition (false -> true)
+        if hasInitializedChargingState {
+            if isCharging && !previousIsCharging {
+                hasNotifiedLowBattery = false
+                AppState.shared.triggerChargingBanner(percentage: percentage)
+            }
+        } else {
+            hasInitializedChargingState = true
+        }
+        previousIsCharging = isCharging
+
+        let threshold = SettingsManager.shared.lowBatteryThreshold
+        guard SettingsManager.shared.lowBatteryAlertEnabled else { return }
+
+        if isCharging || percentage > threshold + 5 {
+            hasNotifiedLowBattery = false
+            return
+        }
+
+        if percentage <= threshold && !hasNotifiedLowBattery {
+            hasNotifiedLowBattery = true
+            AppState.shared.triggerLowBatteryBanner(percentage: percentage)
+        }
+    }
+
+    func previewLowBatteryAlert() {
+        AppState.shared.close(force: true, haptic: false)
+        let previewPct = hasBattery ? min(percentage, SettingsManager.shared.lowBatteryThreshold) : SettingsManager.shared.lowBatteryThreshold
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            AppState.shared.triggerLowBatteryBanner(percentage: previewPct)
+        }
     }
 }

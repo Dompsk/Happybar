@@ -31,6 +31,8 @@ final class SettingsManager: ObservableObject {
     @AppStorage("enableHaptics") var enableHaptics: Bool = true
     @AppStorage("showMenuBarIcon") var showMenuBarIcon: Bool = true
     @AppStorage("showBatteryInHeader") var showBatteryInHeader: Bool = true
+    @AppStorage("lowBatteryAlertEnabled") var lowBatteryAlertEnabled: Bool = true
+    @AppStorage("lowBatteryThreshold") var lowBatteryThreshold: Int = 40
     @AppStorage("hideInFullscreen") var hideInFullscreen: Bool = false
     @AppStorage("notchUIMode") var notchUIModeRaw: String = NotchUIMode.auto.rawValue
 
