@@ -66,6 +66,16 @@ func opencodeRows(_ db: String, _ query: String) -> [[String]]? {
 }
 
 func opencodeUsage(sessionID: String) -> (currentModel: String?, currentTokens: Int64, breakdown: [(model: String, tokens: Int64)])? {
+    guard let usage = opencodeAllUsage(sessionID: sessionID) else { return nil }
+    var shown = Array(usage.breakdown.prefix(6))
+    if let currentModel = usage.currentModel, !shown.contains(where: { $0.model == currentModel }),
+       let match = usage.breakdown.first(where: { $0.model == currentModel }) {
+        shown.append(match)
+    }
+    return (usage.currentModel, usage.currentTokens, shown)
+}
+
+func opencodeAllUsage(sessionID: String) -> (currentModel: String?, currentTokens: Int64, breakdown: [(model: String, tokens: Int64)])? {
     let dataHome = ProcessInfo.processInfo.environment["XDG_DATA_HOME"].flatMap { $0.isEmpty ? nil : $0 }
         ?? NSHomeDirectory() + "/.local/share"
     let db = dataHome + "/opencode/opencode.db"
@@ -73,7 +83,7 @@ func opencodeUsage(sessionID: String) -> (currentModel: String?, currentTokens: 
     let sid = sessionID.replacingOccurrences(of: "'", with: "''")
     let cutoff = Int64((Date().timeIntervalSince1970 - 18_000) * 1000)
     guard let current = opencodeRows(db, "SELECT json_extract(data,'$.model.id') FROM session_message WHERE type='assistant' AND session_id='\(sid)' ORDER BY time_created DESC LIMIT 1;"),
-          let sums = opencodeRows(db, "SELECT json_extract(data,'$.model.id') AS m, COALESCE(SUM(json_extract(data,'$.tokens.input')+json_extract(data,'$.tokens.output')),0) AS t FROM session_message WHERE type='assistant' AND time_created >= \(cutoff) AND m IS NOT NULL GROUP BY m ORDER BY t DESC LIMIT 6;")
+          let sums = opencodeRows(db, "SELECT json_extract(data,'$.model.id') AS m, COALESCE(SUM(json_extract(data,'$.tokens.input')+json_extract(data,'$.tokens.output')),0) AS t FROM session_message WHERE type='assistant' AND time_created >= \(cutoff) AND m IS NOT NULL GROUP BY m ORDER BY t DESC;")
     else { return nil }
     let breakdown: [(model: String, tokens: Int64)] = sums.compactMap { row in
         guard row.count == 2, !row[0].isEmpty, let tokens = Int64(row[1]) else { return nil }
@@ -81,8 +91,8 @@ func opencodeUsage(sessionID: String) -> (currentModel: String?, currentTokens: 
     }
     let currentModel = current.first?.first.flatMap { $0.isEmpty ? nil : $0 }
     let currentTokens: Int64
-    if let currentModel, let match = breakdown.first(where: { $0.model == currentModel }) {
-        currentTokens = match.tokens
+    if let currentModel {
+        currentTokens = breakdown.first(where: { $0.model == currentModel })?.tokens ?? 0
     } else {
         currentTokens = breakdown.reduce(into: Int64(0)) { $0 += $1.tokens }
     }
