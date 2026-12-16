@@ -52,12 +52,25 @@ struct AIMascotView: View {
     var body: some View {
         Group {
             if provider == .gemini && Self.geminiGIFAvailable() {
-                AnimatedGIFStarView(
-                    name: timing.variant % 2 == 0 ? "gemini-star-red" : "gemini-star-small",
-                    animate: !reduceMotion && !silhouetteOnly,
-                    template: silhouetteOnly
-                )
-                .frame(width: 32, height: 30)
+                Group {
+                    if timing.variant % 2 == 0 {
+                        AnimatedGIFStarView(
+                            name: "gemini-star-red",
+                            animate: !reduceMotion && !silhouetteOnly,
+                            template: silhouetteOnly
+                        )
+                        .frame(width: 32, height: 30)
+                    } else {
+                        AnimatedGIFStarView(
+                            name: "gemini-star-small",
+                            animate: !reduceMotion && !silhouetteOnly,
+                            template: silhouetteOnly
+                        )
+                        .frame(width: 32, height: 30)
+                        .scaleEffect(1.47)
+                        .offset(y: -6)
+                    }
+                }
                 .rotationEffect(phase == .interrupted ? .degrees(-7) : .degrees(0))
                 .opacity(phase == .interrupted ? 0.65 : 1.0)
             } else {
