@@ -848,12 +848,23 @@ private struct AnimatedGIFStarView: NSViewRepresentable {
     func makeNSView(context: Context) -> NSImageView {
         let view = NSImageView(frame: NSRect(x: 0, y: 0, width: 32, height: 30))
         view.imageScaling = .scaleProportionallyUpOrDown
+        // The GIF's natural size (200×185 / 200×200) must not drive layout:
+        // fill whatever bounds the representable is given instead.
+        view.translatesAutoresizingMaskIntoConstraints = true
+        view.autoresizingMask = [.width, .height]
         context.coordinator.configure(view, name: name, animate: animate, template: template)
         return view
     }
 
     func updateNSView(_ nsView: NSImageView, context: Context) {
         context.coordinator.configure(nsView, name: name, animate: animate, template: template)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSImageView, context: Context) -> CGSize? {
+        CGSize(
+            width: min(proposal.width ?? 32, 32),
+            height: min(proposal.height ?? 30, 30)
+        )
     }
 
     func makeCoordinator() -> Coordinator {
