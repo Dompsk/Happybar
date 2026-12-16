@@ -1,5 +1,35 @@
 import Foundation
 
+private let claudeDesktopFSEventCallback: FSEventStreamCallback = { _, info, numEvents, eventPaths, eventFlags, _ in
+    guard let info else { return }
+    let monitor = Unmanaged<ClaudeDesktopMonitor>.fromOpaque(info).takeUnretainedValue()
+    let paths = unsafeBitCast(eventPaths, to: NSArray.self) as? [String] ?? []
+    var qualifyingCount = 0
+    for i in 0..<numEvents {
+        let flags = eventFlags[i]
+        let isDir = flags & FSEventStreamEventFlags(kFSEventStreamEventFlagItemIsDir) != 0
+        let isFile = flags & FSEventStreamEventFlags(kFSEventStreamEventFlagItemIsFile) != 0
+        let changed = flags & FSEventStreamEventFlags(kFSEventStreamEventFlagItemModified) != 0
+            || flags & FSEventStreamEventFlags(kFSEventStreamEventFlagItemCreated) != 0
+            || flags & FSEventStreamEventFlags(kFSEventStreamEventFlagItemRemoved) != 0
+            || flags & FSEventStreamEventFlags(kFSEventStreamEventFlagItemRenamed) != 0
+            || flags & FSEventStreamEventFlags(kFSEventStreamEventFlagItemXattrMod) != 0
+            || flags & FSEventStreamEventFlags(kFSEventStreamEventFlagItemInodeMetaMod) != 0
+        guard (isFile || !isDir), changed else { continue }
+        // Ignore the watched root directory path itself if it ever appears.
+        if paths.indices.contains(i) {
+            let path = paths[i]
+            if monitor.isWatchedRoot(path) { continue }
+        }
+        qualifyingCount += 1
+        if qualifyingCount >= 10 { break }
+    }
+    guard qualifyingCount > 0 else { return }
+    Task { @MainActor in
+        monitor.handleWriteEvents(count: qualifyingCount)
+    }
+}
+
 /// Watches Claude desktop app's local storage for sustained writes and posts
 /// coarse synthetic AI activity events. Metadata/filesystem events only — never
 /// reads file contents.
@@ -11,13 +41,10 @@ final class ClaudeDesktopMonitor {
     private static let candidateMinWrites = 3
     private static let quietInterval: TimeInterval = 4.0
     private static let repostInterval: TimeInterval = 2.0
+    private static let streamLatency: CFTimeInterval = 0.3
 
-    private struct Watch {
-        let fd: Int32
-        let source: DispatchSourceFileSystemObject
-    }
-
-    private var watches: [Watch] = []
+    private var stream: FSEventStreamRef?
+    private let streamQueue = DispatchQueue(label: "com.dompsk.happybar.claude-desktop-fsevents", qos: .utility)
     private var evaluationTimer: Timer?
     private var started = false
     private var enabled = true
@@ -36,7 +63,7 @@ final class ClaudeDesktopMonitor {
         guard !started else { return }
         started = true
         guard enabled else { return }
-        openSources()
+        openStream()
     }
 
     /// Enable/disable watching. Disabling stops sources+timer and resets state.
@@ -45,72 +72,97 @@ final class ClaudeDesktopMonitor {
         self.enabled = enabled
         if enabled {
             if started {
-                // Restart cleanly (no duplicate sources).
-                stopSources()
+                // Restart cleanly (no duplicate stream).
+                stopStream()
                 resetState()
-                openSources()
+                openStream()
             } else {
                 startIfNeeded()
             }
         } else {
-            stopSources()
+            stopStream()
             resetState()
         }
     }
 
-    // MARK: - Watch sources
+    fileprivate nonisolated func isWatchedRoot(_ path: String) -> Bool {
+        // Compare normalized paths without requiring MainActor state.
+        let normalized = (path as NSString).standardizingPath
+        let base = (NSHomeDirectory() as NSString).appendingPathComponent("Library/Application Support/Claude")
+        let roots = [
+            (base as NSString).appendingPathComponent("IndexedDB/https_claude.ai_0.indexeddb.leveldb"),
+            (base as NSString).appendingPathComponent("Local Storage/leveldb"),
+        ].map { ($0 as NSString).standardizingPath }
+        return roots.contains(normalized)
+    }
 
-    private func openSources() {
-        guard watches.isEmpty else { return }
+    // MARK: - FSEvent stream
+
+    private func openStream() {
+        guard stream == nil else { return }
         let base = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/Claude")
         let dirs = [
             base.appendingPathComponent("IndexedDB/https_claude.ai_0.indexeddb.leveldb"),
             base.appendingPathComponent("Local Storage/leveldb"),
         ]
+        var paths: [String] = []
         for dir in dirs {
             var isDir: ObjCBool = false
             guard FileManager.default.fileExists(atPath: dir.path, isDirectory: &isDir), isDir.boolValue else {
                 continue
             }
-            openSource(for: dir)
+            paths.append(dir.standardizedFileURL.path)
         }
-    }
+        guard !paths.isEmpty else { return }
 
-    private func openSource(for directory: URL) {
-        let fd = open(directory.path, O_EVTONLY)
-        guard fd >= 0 else { return }
-        let source = DispatchSource.makeFileSystemObjectSource(
-            fileDescriptor: fd,
-            eventMask: [.write, .delete, .rename, .extend],
-            queue: DispatchQueue.global(qos: .utility)
+        var context = FSEventStreamContext(
+            version: 0,
+            info: Unmanaged.passUnretained(self).toOpaque(),
+            retain: nil,
+            release: nil,
+            copyDescription: nil
         )
-        source.setEventHandler { [weak self] in
-            Task { @MainActor [weak self] in
-                self?.handleWriteEvent()
-            }
+        let flags = FSEventStreamCreateFlags(
+            kFSEventStreamCreateFlagUseCFTypes |
+            kFSEventStreamCreateFlagFileEvents |
+            kFSEventStreamCreateFlagNoDefer
+        )
+        guard let stream = FSEventStreamCreate(
+            nil,
+            claudeDesktopFSEventCallback,
+            &context,
+            paths as CFArray,
+            FSEventStreamEventId(kFSEventStreamEventIdSinceNow),
+            Self.streamLatency,
+            flags
+        ) else {
+            return
         }
-        source.setCancelHandler {
-            close(fd)
+        FSEventStreamSetDispatchQueue(stream, streamQueue)
+        guard FSEventStreamStart(stream) else {
+            FSEventStreamInvalidate(stream)
+            FSEventStreamRelease(stream)
+            return
         }
-        source.resume()
-        watches.append(Watch(fd: fd, source: source))
+        self.stream = stream
     }
 
-    private func stopSources() {
-        for watch in watches {
-            watch.source.cancel()
-        }
-        watches.removeAll()
+    private func stopStream() {
+        guard let stream else { return }
+        FSEventStreamStop(stream)
+        FSEventStreamInvalidate(stream)
+        FSEventStreamRelease(stream)
+        self.stream = nil
     }
 
     // MARK: - State machine
 
-    private func handleWriteEvent() {
+    fileprivate func handleWriteEvents(count: Int) {
         guard enabled else { return }
         let now = Date()
         lastWrite = now
-        writeCount += 1
+        writeCount += count
         if candidateSince == nil {
             candidateSince = now
         }
@@ -155,7 +207,7 @@ final class ClaudeDesktopMonitor {
             return
         }
 
-        // Candidate window: activate when sustained, or drop when it goes stale.
+        // Candidate window: activate when sustained, or drop when it goes quiet.
         let span = lastWrite.timeIntervalSince(candidateSince)
         if span >= Self.candidateSpan && writeCount >= Self.candidateMinWrites {
             isActive = true
