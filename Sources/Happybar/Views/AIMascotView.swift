@@ -94,8 +94,10 @@ struct AIMascotView: View {
     }
 
     static func geminiGIFAvailable() -> Bool {
+        // Both GIFs must be present: the branch picks one by variant, so a
+        // half-packaged bundle could otherwise render an empty mascot.
         Bundle.main.url(forResource: "gemini-star-red", withExtension: "gif", subdirectory: "ai-activity") != nil
-            || Bundle.main.url(forResource: "gemini-star-small", withExtension: "gif", subdirectory: "ai-activity") != nil
+            && Bundle.main.url(forResource: "gemini-star-small", withExtension: "gif", subdirectory: "ai-activity") != nil
     }
 
     private func staticElapsed(for phase: AIMascotPhase) -> Double {
@@ -881,18 +883,30 @@ private struct AnimatedGIFStarView: NSViewRepresentable {
             }
             guard let image = baseImage else { return }
 
+            // Never mutate the cached base image: mark isTemplate only on a
+            // fresh instance (a successful copy, or a fresh load from disk).
+            var templateApplied = false
             let displayImage: NSImage
             if template {
-                let copy = image.copy() as? NSImage ?? image
-                copy.isTemplate = true
-                displayImage = copy
+                if let copy = image.copy() as? NSImage, copy !== image {
+                    copy.isTemplate = true
+                    displayImage = copy
+                    templateApplied = true
+                } else if let url = Bundle.main.url(forResource: name, withExtension: "gif", subdirectory: "ai-activity"),
+                          let fresh = NSImage(contentsOf: url) {
+                    fresh.isTemplate = true
+                    displayImage = fresh
+                    templateApplied = true
+                } else {
+                    displayImage = image
+                }
             } else {
                 displayImage = image
             }
 
             view.image = displayImage
             view.animates = effectiveAnimate
-            if template {
+            if templateApplied {
                 view.contentTintColor = .white
             } else {
                 view.contentTintColor = nil
@@ -900,7 +914,7 @@ private struct AnimatedGIFStarView: NSViewRepresentable {
 
             loadedName = name
             loadedAnimate = effectiveAnimate
-            loadedTemplate = template
+            loadedTemplate = templateApplied
         }
     }
 }
