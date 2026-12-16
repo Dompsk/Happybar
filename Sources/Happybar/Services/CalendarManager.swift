@@ -100,7 +100,7 @@ final class CalendarManager: ObservableObject {
             }
             return granted
         } catch {
-            Logger(subsystem: "com.dompsk.happybar", category: "calendar").error("Calendar access error: \\(error.localizedDescription)")
+            Logger(subsystem: "com.dompsk.happybar", category: "calendar").error("Calendar access error: \(error.localizedDescription)")
             return false
         }
     }
@@ -124,7 +124,7 @@ final class CalendarManager: ObservableObject {
             loadEvents(for: selectedDate)
             return true
         } catch {
-            Logger(subsystem: "com.dompsk.happybar", category: "calendar").error("Create event error: \\(error.localizedDescription)")
+            Logger(subsystem: "com.dompsk.happybar", category: "calendar").error("Create event error: \(error.localizedDescription)")
             return false
         }
     }

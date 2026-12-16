@@ -141,6 +141,13 @@ struct CalendarWidgetView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onChange(of: calManager.selectedDate) { _, _ in
+            guard creator.show else { return }
+            creator.show = false
+            DispatchQueue.main.async {
+                creator.show = true
+            }
+        }
     }
 
     private func monthYearString(for date: Date) -> String {
