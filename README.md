@@ -50,6 +50,8 @@ open /Applications/Happybar.app
 
 After installing Happybar, run `python3 Scripts/connect-ai.py` to connect Claude Code, Codex, Gemini CLI, Google Antigravity and OpenCode 2 on this Mac. Reopen the clients to load the integrations. In Codex, review the Happybar hooks in Settings → Hooks or `/hooks`. The installer merges the handlers into the existing configuration.
 
+Happybar also detects Claude desktop app activity by watching its local app-storage directories for sustained file changes (metadata only, never file contents). This shows coarse start/done activity in the notch but no tool detail and no quota. Toggle it in **Settings → AI Activity → Claude desktop app activity**.
+
 The collapsed notch shows the agent, current tool activity and turn completion. The percentage is quota **used** in a five-hour window. Codex reads a recent five-hour rate-limit record from the turn's local rollout. Claude Code supplies usage through its status line when available. The connector preserves custom status lines. A dash means no current five-hour measurement, including Gemini CLI, Antigravity and OpenCode events without quota data.
 
 Hover the OpenCode quota value to see the tokens used in the last five hours per model: input, output, cache read, reasoning and step count, read from OpenCode's local database.

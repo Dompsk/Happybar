@@ -247,6 +247,9 @@ struct SettingsView: View {
                 Toggle(isOn: $settings.aiActivityEnabled) {
                     Text("Show AI activity in the notch").frame(maxWidth: .infinity, alignment: .leading)
                 }
+                Toggle(isOn: $settings.claudeDesktopActivityEnabled) {
+                    Text("Claude desktop app activity").frame(maxWidth: .infinity, alignment: .leading)
+                }
                 Divider()
                 Toggle(isOn: $settings.animateAIMascots) {
                     Text("Animate mascots").frame(maxWidth: .infinity, alignment: .leading)

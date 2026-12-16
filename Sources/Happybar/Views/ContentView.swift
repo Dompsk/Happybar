@@ -199,6 +199,9 @@ struct ContentView: View {
             }
             .onChange(of: settings.aiActivityEnabled) { aiActivity.applyPreferences() }
             .onChange(of: settings.hiddenAIProviders) { aiActivity.applyPreferences() }
+            .onChange(of: settings.claudeDesktopActivityEnabled) { _, enabled in
+                ClaudeDesktopMonitor.shared.setEnabled(enabled)
+            }
             .animation(notchAnimation, value: aiActivity.visible != nil)
             .animation(notchAnimation, value: appState.isExpanded)
             .animation(.spring(response: 0.36, dampingFraction: 0.82), value: coordinator.currentTab)

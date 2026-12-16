@@ -36,6 +36,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         observeScreenChanges()
         observeSettings()
         TrackpadController.shared.startIfEnabled()
+        if SettingsManager.shared.claudeDesktopActivityEnabled {
+            ClaudeDesktopMonitor.shared.startIfNeeded()
+        }
         installTerminationSignals()
         UpdateChecker.shared.checkForUpdates()
 

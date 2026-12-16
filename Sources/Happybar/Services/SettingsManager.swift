@@ -76,6 +76,7 @@ final class SettingsManager: ObservableObject {
 
     // AI activity
     @AppStorage("aiActivityEnabled") var aiActivityEnabled = true
+    @AppStorage("claudeDesktopActivityEnabled") var claudeDesktopActivityEnabled = true
     @AppStorage("animateAIMascots") var animateAIMascots = true
     @AppStorage("showAIQuota") var showAIQuota = true
     @AppStorage("hiddenAIProviders") var hiddenAIProviders = ""
