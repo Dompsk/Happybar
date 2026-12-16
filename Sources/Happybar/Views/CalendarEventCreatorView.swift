@@ -91,6 +91,12 @@ struct CalendarEventCreatorView: View {
                     form.endDate = newValue.addingTimeInterval(3600)
                 }
             }
+            .onChange(of: form.endDate) { _, newValue in
+                guard !form.isAllDay else { return }
+                if newValue < form.startDate {
+                    form.endDate = form.startDate.addingTimeInterval(3600)
+                }
+            }
 
             // Location
             TextField("Location (optional)", text: $form.location)
@@ -187,6 +193,7 @@ struct CalendarEventCreatorView: View {
     private var canSave: Bool {
         !form.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !calManager.writableCalendars.isEmpty
+            && (form.isAllDay || form.endDate >= form.startDate)
     }
 
     private func selectedCalendar() -> EKCalendar? {
