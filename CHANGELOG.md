@@ -2,6 +2,26 @@
 
 All notable changes to Happybar are documented here. Versions are grouped by release; unreleased work is listed at the top.
 
+## [1.5.0] — 2026-12-16
+
+### Added
+- AI Activity in the notch for Claude Code, Codex, Gemini CLI, OpenCode, Antigravity, and the Claude desktop app (file-watch):
+  - Animated mascots per provider (Claude crab, Codex CRT, OpenCode pixel Happy, Gemini animated star GIFs randomly picked per phase)
+  - Thai phase/tool status titles, Antigravity conversation title and model name in the banner
+  - Five-hour quota remaining % with progress bar and reset countdown (Claude Code statusLine, Codex rollout, Antigravity API when a valid token is present)
+  - OpenCode per-model token usage for the last 5 hours from the local database, plus OpenCode Go allowance meters in the tooltip when a Go API key is configured
+  - Settings → AI Activity page (per-agent visibility, mascot animation, quota toggle, previews)
+- MacBook Hub: trackpad edge gestures with StageView, keyboard backlight, corner actions, haptics
+
+### Changed
+- Notch panel is now flat pure black with a soft spreading shadow and no border stroke
+- Option+1–5 shortcuts now follow the left-to-right tab order (YouTube, Files, Shelf, Clipboard, AirDrop)
+- Undetectable quotas no longer show a `—` placeholder; the quota column is hidden (Antigravity keeps a model-name caption)
+
+### Fixed
+- Global shortcut reliability (Accessibility prompt/re-register, modifier matching), panel and scan race guards
+- Gemini star GIF sizing to the 32×30 slot with both stars at matching heights
+
 ## [Unreleased] — 2026-12-09
 
 ### Added
