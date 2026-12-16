@@ -212,6 +212,10 @@ final class AIActivityMonitor: ObservableObject {
 struct AIActivityBanner: View {
     let activity: AIActivity
     let percent: Int?
+    /// Reports whether the pointer rests on the quota column. The collapsed
+    /// banner has to stay on screen for its tooltip, so the owner holds
+    /// hover-open while this is true.
+    var onQuotaHover: (Bool) -> Void = { _ in }
     @ObservedObject private var settings = SettingsManager.shared
     @ObservedObject private var monitor = AIActivityMonitor.shared
 
@@ -300,6 +304,10 @@ struct AIActivityBanner: View {
                 .frame(maxWidth: 150, alignment: .trailing)
         }
         .help(help)
+        .onHover { onQuotaHover($0) }
+        // The column can disappear under a resting pointer (banner timed out
+        // or the notch expanded), which must not leave hover-open held.
+        .onDisappear { onQuotaHover(false) }
     }
 
     private var resetHelp: String {
@@ -310,7 +318,11 @@ struct AIActivityBanner: View {
     private var noDataHelp: String {
         switch activity.provider {
         case .claude, .codex: "เครื่องมือยังไม่ได้รายงานโควตา 5 ชั่วโมง"
-        case .opencode: "อ่านข้อมูล tokens จาก OpenCode ไม่ได้ (ไม่พบฐานข้อมูลหรือเข้าถึงไม่ได้)"
+        case .opencode:
+            // The local database can be unavailable while the Go usage cache
+            // is not; the fetched meters are still worth showing.
+            "อ่านข้อมูล tokens จาก OpenCode ไม่ได้ (ไม่พบฐานข้อมูลหรือเข้าถึงไม่ได้)"
+                + (monitor.goUsage.map { "\n\n" + goSection($0) } ?? "")
         case .gemini: "Gemini CLI ไม่รายงานโควตา 5 ชั่วโมง"
         }
     }

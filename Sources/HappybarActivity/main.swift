@@ -185,7 +185,9 @@ func readGoCache() -> GoCache? {
                    usage: usage.isEmpty ? nil : usage)
 }
 
-func writeGoCache(_ cache: GoCache) {
+/// Returns false when nothing could be persisted, so callers can fail closed
+/// instead of acting on a claim or result that only exists in memory.
+func writeGoCache(_ cache: GoCache) -> Bool {
     var object: Object = [:]
     if let attemptedAt = cache.attemptedAt { object["attemptedAt"] = attemptedAt }
     if let fetchedAt = cache.fetchedAt { object["fetchedAt"] = fetchedAt }
@@ -194,9 +196,37 @@ func writeGoCache(_ cache: GoCache) {
             object[name] = ["percent": meter.percent, "resetsAt": meter.resetsAt, "status": meter.status] as Object
         }
     }
-    guard let data = try? JSONSerialization.data(withJSONObject: object) else { return }
-    try? FileManager.default.createDirectory(at: goCacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try? data.write(to: goCacheURL, options: .atomic)
+    guard let data = try? JSONSerialization.data(withJSONObject: object) else { return false }
+    do {
+        try FileManager.default.createDirectory(at: goCacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: goCacheURL, options: .atomic)
+        return true
+    } catch {
+        return false
+    }
+}
+
+let goLockURL = goCacheURL.deletingLastPathComponent().appendingPathComponent("go-usage.lock")
+
+/// Runs `body` with the cross-process lock on the Go usage cache, returning
+/// false when the lock could not be taken. Helpers are spawned per hook event
+/// without waiting for each other, so the cache check/claim and the result
+/// write are serialised with `flock`. The lock is never held across the
+/// network fetch, which is why a busy lock is only waited for briefly: the
+/// caller then fails closed to the cached usage instead of queueing up.
+func withGoCacheLock(_ body: () -> Void) -> Bool {
+    try? FileManager.default.createDirectory(at: goLockURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+    let fd = open(goLockURL.path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+    guard fd >= 0 else { return false }
+    defer { close(fd) }
+    let deadline = Date().addingTimeInterval(0.2)
+    while flock(fd, LOCK_EX | LOCK_NB) != 0 {
+        guard Date() < deadline else { return false }
+        usleep(10_000)
+    }
+    defer { flock(fd, LOCK_UN) }
+    body()
+    return true
 }
 
 final class GoResponse: @unchecked Sendable {
@@ -241,17 +271,44 @@ func goUsage() -> GoUsage? {
         let age = now - time
         return age >= 0 && age < seconds
     }
+    // Cache writes are atomic renames, and a cache fetched within the last
+    // minute is never rewritten, so it can be served without the lock.
     let cache = readGoCache()
     if recent(cache?.fetchedAt, within: 60), let usage = cache?.usage { return usage }
-    let fallback = recent(cache?.fetchedAt, within: 600) ? cache?.usage : nil
+    var fallback = recent(cache?.fetchedAt, within: 600) ? cache?.usage : nil
     guard let key = goAPIKey() else { return fallback }
-    if recent(cache?.attemptedAt, within: 60) { return fallback }
-    if let fetched = fetchGoUsage(key: key) {
-        writeGoCache(GoCache(attemptedAt: now, fetchedAt: now, usage: fetched))
-        return fetched
+    // Claim the attempt before any networking. Every helper that finds a
+    // recent claim serves the fallback instead of fetching as well.
+    var claim: Double?
+    var settled: GoUsage?
+    let locked = withGoCacheLock {
+        // Reread under the lock: another helper may have refreshed or claimed
+        // the cache since the read above.
+        let cache = readGoCache()
+        fallback = recent(cache?.fetchedAt, within: 600) ? cache?.usage : nil
+        if recent(cache?.fetchedAt, within: 60), let usage = cache?.usage {
+            settled = usage
+        } else if !recent(cache?.attemptedAt, within: 60) {
+            let stamp = Date().timeIntervalSince1970
+            if writeGoCache(GoCache(attemptedAt: stamp, fetchedAt: cache?.fetchedAt, usage: cache?.usage)) {
+                claim = stamp
+            }
+        }
     }
-    writeGoCache(GoCache(attemptedAt: now, fetchedAt: cache?.fetchedAt, usage: cache?.usage))
-    return fallback
+    // Lock busy or unavailable, another helper's claim in force, or the claim
+    // could not be persisted: fail closed to the cache and do not fetch.
+    guard locked, let claim else { return settled ?? fallback }
+    guard let fetched = fetchGoUsage(key: key) else { return fallback }
+    // A busy lock or failed write here only means this event's result is not
+    // cached, so a later event may fetch again; the claim still throttles it.
+    _ = withGoCacheLock {
+        // Publish only while the attempt is still ours, so a slower result can
+        // never replace a newer one written in the meantime.
+        if readGoCache()?.attemptedAt == claim {
+            _ = writeGoCache(GoCache(attemptedAt: claim, fetchedAt: Date().timeIntervalSince1970, usage: fetched))
+        }
+    }
+    return fetched
 }
 
 var notice: Object = ["provider": source == "claude-status" ? "claude" : source,

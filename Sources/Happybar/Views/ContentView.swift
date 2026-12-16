@@ -11,6 +11,11 @@ final class HoverHolder: ObservableObject {
     var openWork: DispatchWorkItem?
     var collapseWork: DispatchWorkItem?
     @Published var isDragTargeted: Bool = false
+    /// The pointer is inside the notch, per the outer `onHover`.
+    var isHovering = false
+    /// The pointer rests on the AI banner's quota column. Hover-open is held
+    /// off then so the collapsed banner stays on screen for its tooltip.
+    var overQuotaColumn = false
 }
 
 struct ContentView: View {
@@ -291,7 +296,8 @@ struct ContentView: View {
                 .padding(.bottom, 8)
                 .transition(.move(edge: .top).combined(with: .opacity))
             } else if let activity = aiActivity.visible {
-                AIActivityBanner(activity: activity, percent: aiActivity.usedPercent)
+                AIActivityBanner(activity: activity, percent: aiActivity.usedPercent,
+                                 onQuotaHover: handleQuotaHover)
                     .transition(.move(edge: .top).combined(with: .opacity))
             } else if appState.isSneakPeekVisible && np.hasTrack {
                 HStack(spacing: 8) {
@@ -415,6 +421,7 @@ struct ContentView: View {
 
     private func handleHover(_ hovering: Bool) {
         diagLog.debug("handleHover hovering=\(hovering, privacy: .public) expanded=\(self.appState.isExpanded, privacy: .public) pinned=\(self.appState.isPinned, privacy: .public) openOnHover=\(self.settings.openOnHover, privacy: .public) tab=\(self.coordinator.currentTab.rawValue, privacy: .public) frontmost=\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "?", privacy: .public)")
+        hover.isHovering = hovering
         if hovering {
             hover.collapseWork?.cancel()
             hover.collapseWork = nil
@@ -423,22 +430,7 @@ struct ContentView: View {
                 diagLog.debug("handleHover(in) skip scheduling openWork")
                 return
             }
-            hover.openWork?.cancel()
-            let openToken = appState.intentGeneration
-            let work = DispatchWorkItem {
-                guard appState.intentGeneration == openToken else {
-                    diagLog.debug("hover-open work aborted: intent changed since scheduling")
-                    return
-                }
-                diagLog.debug("hover-open work fired")
-                appState.open(haptic: true)
-            }
-            hover.openWork = work
-            if settings.hoverOpenDelay <= 0.01 {
-                work.perform()
-            } else {
-                DispatchQueue.main.asyncAfter(deadline: .now() + settings.hoverOpenDelay, execute: work)
-            }
+            scheduleHoverOpen()
         } else {
             hover.openWork?.cancel()
             hover.openWork = nil
@@ -459,6 +451,53 @@ struct ContentView: View {
             }
             hover.collapseWork = work
             DispatchQueue.main.asyncAfter(deadline: .now() + settings.hoverCloseDelay, execute: work)
+        }
+    }
+
+    private var showsAIActivityBanner: Bool {
+        !appState.isChargingBannerVisible && !appState.isLowBatteryBannerVisible && aiActivity.visible != nil
+    }
+
+    /// Schedules hover-open. It is held while the pointer rests on the AI
+    /// banner's quota column, because the collapsed banner has to stay on
+    /// screen for its tooltip to appear.
+    private func scheduleHoverOpen() {
+        guard settings.openOnHover, !appState.isExpanded else { return }
+        guard !hover.overQuotaColumn else {
+            diagLog.debug("hover-open held: pointer on AI quota column")
+            return
+        }
+        hover.openWork?.cancel()
+        let openToken = appState.intentGeneration
+        let work = DispatchWorkItem {
+            guard appState.intentGeneration == openToken else {
+                diagLog.debug("hover-open work aborted: intent changed since scheduling")
+                return
+            }
+            diagLog.debug("hover-open work fired")
+            appState.open(haptic: true)
+        }
+        hover.openWork = work
+        if settings.hoverOpenDelay <= 0.01 {
+            // One run-loop turn, so a quota-column hover reported by the same
+            // mouse event can still hold the open.
+            DispatchQueue.main.async(execute: work)
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + settings.hoverOpenDelay, execute: work)
+        }
+    }
+
+    private func handleQuotaHover(_ overQuota: Bool) {
+        guard hover.overQuotaColumn != overQuota else { return }
+        hover.overQuotaColumn = overQuota
+        if overQuota {
+            hover.openWork?.cancel()
+            hover.openWork = nil
+        } else if hover.isHovering, showsAIActivityBanner {
+            // The pointer left the column for the rest of the notch, which
+            // opens on hover as usual. A column that vanished instead (banner
+            // timed out, notch expanded) must not open anything.
+            scheduleHoverOpen()
         }
     }
 }
