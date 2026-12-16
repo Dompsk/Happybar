@@ -470,9 +470,10 @@ func fetchAgyUsage(token: String) -> AgyUsage? {
     for group in groups {
         guard let groupObject = group as? Object, let buckets = groupObject["buckets"] as? [Any] else { continue }
         for raw in buckets {
-            guard let bucket = raw as? Object,
-                  let id = bucket["id"] as? String,
-                  ["gemini-5h", "gemini-weekly", "3p-5h", "3p-weekly"].contains(id),
+            guard let bucket = raw as? Object else { continue }
+            let id = (bucket["bucketId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                ?? (bucket["id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            guard let id, ["gemini-5h", "gemini-weekly", "3p-5h", "3p-weekly"].contains(id),
                   let meter = agyMeter(bucket) else { continue }
             meters[id] = meter
         }
