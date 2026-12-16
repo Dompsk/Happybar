@@ -41,6 +41,7 @@ final class ClaudeDesktopMonitor {
 
     /// Enable/disable watching. Disabling stops sources+timer and resets state.
     func setEnabled(_ enabled: Bool) {
+        guard self.enabled != enabled else { return }
         self.enabled = enabled
         if enabled {
             if started {

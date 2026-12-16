@@ -216,6 +216,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         self.statusItem = nil
                     }
                 }
+                ClaudeDesktopMonitor.shared.setEnabled(SettingsManager.shared.claudeDesktopActivityEnabled)
             }
             .store(in: &cancellables)
     }
