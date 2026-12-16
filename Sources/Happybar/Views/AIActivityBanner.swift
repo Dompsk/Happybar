@@ -113,6 +113,7 @@ final class AIActivityMonitor: ObservableObject {
     @Published private var quotas: [String: (percent: Double, reset: Date)] = [:]
     @Published private(set) var tokens5h: Int64?
     @Published private(set) var modelName: String?
+    @Published private(set) var chatTitle: String?
     @Published private(set) var models5h: [OpenCodeModelUsage] = []
     @Published private(set) var goUsage: GoUsage?
     @Published private(set) var agyWeekly: (usedPercent: Int, reset: Date, disabled: Bool)?
@@ -156,6 +157,8 @@ final class AIActivityMonitor: ObservableObject {
         }
         if provider == .antigravity {
             agyWeekly = parseAgyWeekly(info["agyWeekly"])
+            modelName = (info["modelName"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            chatTitle = (info["chatTitle"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         }
         let now = Date().timeIntervalSince1970
         if let percent = info["used"] as? Double, (0...100).contains(percent),
@@ -240,7 +243,7 @@ struct AIActivityBanner: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(activity.provider.name).font(.caption.bold())
-                Text(activity.title).font(.caption2)
+                Text(activity.provider == .antigravity ? (monitor.chatTitle ?? activity.title) : activity.title).font(.caption2)
                     .foregroundStyle(activity.phase == "done" ? Color.green : Color.white.opacity(0.8))
                     .lineLimit(1).truncationMode(.tail)
             }
@@ -261,10 +264,51 @@ struct AIActivityBanner: View {
             quotaText(compactTokens(tokens), caption: opencodeCaption,
                       help: opencodeHelp)
         } else if let remaining = percent.map({ 100 - $0 }) {
-            quotaText("\(remaining)%", caption: "คงเหลือ / 5 ชม.", help: resetHelp)
+            percentQuotaView(remaining: remaining)
         } else {
-            quotaText("—", caption: "5 ชม.", help: noDataHelp)
+            quotaText("—", caption: dashCaption, help: noDataHelp)
         }
+    }
+
+    private var percentCaption: String {
+        if activity.provider == .antigravity, let model = monitor.modelName, !model.isEmpty {
+            return model
+        }
+        return "คงเหลือ / 5 ชม."
+    }
+
+    private var dashCaption: String {
+        if activity.provider == .antigravity, let model = monitor.modelName, !model.isEmpty {
+            return model
+        }
+        return "5 ชม."
+    }
+
+    private func percentQuotaView(remaining: Int) -> some View {
+        VStack(alignment: .trailing, spacing: 1) {
+            Text("\(remaining)%").font(.caption.bold()).monospacedDigit()
+            Text(percentCaption).font(.caption2).foregroundStyle(.secondary)
+                .lineLimit(1).truncationMode(.tail)
+                .frame(maxWidth: 150, alignment: .trailing)
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(Color.white.opacity(0.15))
+                    .frame(width: 52, height: 4)
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(barColor(for: remaining))
+                    .frame(width: 52 * CGFloat(min(max(remaining, 0), 100)) / 100.0, height: 4)
+            }
+            .frame(width: 52, height: 4)
+        }
+        .help(resetHelp)
+        .onHover { onQuotaHover($0) }
+        .onDisappear { onQuotaHover(false) }
+    }
+
+    private func barColor(for remaining: Int) -> Color {
+        if remaining >= 50 { return .green }
+        if remaining >= 20 { return .orange }
+        return .red
     }
 
     private var opencodeCaption: String {

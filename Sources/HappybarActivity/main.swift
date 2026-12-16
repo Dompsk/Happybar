@@ -545,6 +545,39 @@ func agyUsage(modelName: String) -> AgyPoolUsage? {
 // `conversationId`, a nested `toolCall`, and `terminationReason`. Its hooks
 // parse stdout, so every event answers with exactly one JSON object and the
 // helper always exits 0.
+// Sanitise an Antigravity model name: strip control characters and cap at 48.
+func agySanitiseModelName(_ raw: String) -> String {
+    let stripped = String(raw.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }.map { Character($0) })
+    let trimmed = stripped.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed.count > 48 { return String(trimmed.prefix(48)) }
+    return trimmed
+}
+
+// Read-only lookup of a conversation title from Antigravity's summaries DB.
+// Returns nil on any failure, missing row, or empty result; never throws.
+func agyChatTitle(conversationId: String) -> String? {
+    let db = NSHomeDirectory() + "/.gemini/antigravity/conversation_summaries.db"
+    guard FileManager.default.fileExists(atPath: db) else { return nil }
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
+    let escaped = conversationId.replacingOccurrences(of: "'", with: "''")
+    process.arguments = ["-separator", "\t", "file:\(db)?mode=ro",
+        "SELECT title FROM conversation_summaries WHERE conversation_id='\(escaped)' LIMIT 1;"]
+    let pipe = Pipe()
+    process.standardOutput = pipe
+    process.standardError = FileHandle.nullDevice
+    do { try process.run() } catch { return nil }
+    let out = pipe.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    guard process.terminationStatus == 0,
+          var text = String(data: out, encoding: .utf8) else { return nil }
+    if text.hasSuffix("\n") { text.removeLast() }
+    text = text.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\r", with: " ")
+    if text.count > 60 { text = String(text.prefix(60)) }
+    text = text.trimmingCharacters(in: .whitespaces)
+    return text.isEmpty ? nil : text
+}
+
 if source == "antigravity" {
     let hookName = event["hookEventName"] as? String ?? ""
     let session = String((event["conversationId"] as? String ?? event["session_id"] as? String ?? "").prefix(128))
@@ -568,7 +601,9 @@ if source == "antigravity" {
     }
     // An event without a conversation cannot be tied to a banner activity.
     if posts && !session.isEmpty {
-        if let pool = agyUsage(modelName: event["modelName"] as? String ?? "") {
+        let rawModel = event["modelName"] as? String ?? ""
+        let modelName = agySanitiseModelName(rawModel)
+        if let pool = agyUsage(modelName: rawModel) {
             if let fiveHour = pool.fiveHour {
                 notice["used"] = Double(fiveHour.percentUsed)
                 notice["reset"] = fiveHour.resetsAt
@@ -576,6 +611,10 @@ if source == "antigravity" {
             if let weekly = pool.weekly {
                 notice["agyWeekly"] = "\(weekly.percentUsed)|\(Int(weekly.resetsAt))|\(weekly.disabled ? 1 : 0)"
             }
+        }
+        if !modelName.isEmpty { notice["modelName"] = modelName }
+        if let title = agyChatTitle(conversationId: session) {
+            notice["chatTitle"] = title
         }
         DistributedNotificationCenter.default().postNotificationName(
             Notification.Name("com.dompsk.happybar.ai-activity"), object: nil, userInfo: notice, deliverImmediately: true)
