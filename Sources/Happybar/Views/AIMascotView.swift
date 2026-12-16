@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 enum AIMascotPhase: String, CaseIterable {
@@ -49,22 +50,35 @@ struct AIMascotView: View {
     }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !needsContinuousTimeline)) { tick in
-            let elapsed = reduceMotion ? staticElapsed(for: phase) : max(0, tick.date.timeIntervalSince(timing.phaseStart))
-            Canvas(opaque: false, colorMode: .linear, rendersAsynchronously: false) { ctx, size in
-                switch provider {
-                case .claude:
-                    drawClaude(in: &ctx, size: size, phase: phase, t: elapsed, reduced: reduceMotion, silhouette: silhouetteOnly, variant: timing.variant)
-                case .codex:
-                    drawCodex(in: &ctx, size: size, phase: phase, t: elapsed, reduced: reduceMotion, silhouette: silhouetteOnly)
-                case .opencode:
-                    drawOpenCode(in: &ctx, size: size, phase: phase, t: elapsed, reduced: reduceMotion, silhouette: silhouetteOnly, variant: timing.variant)
-                case .gemini:
-                    drawGemini(in: &ctx, size: size, phase: phase, t: elapsed, reduced: reduceMotion, silhouette: silhouetteOnly)
+        Group {
+            if provider == .gemini && Self.geminiGIFAvailable() {
+                AnimatedGIFStarView(
+                    name: timing.variant % 2 == 0 ? "gemini-star-red" : "gemini-star-small",
+                    animate: !reduceMotion && !silhouetteOnly,
+                    template: silhouetteOnly
+                )
+                .frame(width: 32, height: 30)
+                .rotationEffect(phase == .interrupted ? .degrees(-7) : .degrees(0))
+                .opacity(phase == .interrupted ? 0.65 : 1.0)
+            } else {
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !needsContinuousTimeline)) { tick in
+                    let elapsed = reduceMotion ? staticElapsed(for: phase) : max(0, tick.date.timeIntervalSince(timing.phaseStart))
+                    Canvas(opaque: false, colorMode: .linear, rendersAsynchronously: false) { ctx, size in
+                        switch provider {
+                        case .claude:
+                            drawClaude(in: &ctx, size: size, phase: phase, t: elapsed, reduced: reduceMotion, silhouette: silhouetteOnly, variant: timing.variant)
+                        case .codex:
+                            drawCodex(in: &ctx, size: size, phase: phase, t: elapsed, reduced: reduceMotion, silhouette: silhouetteOnly)
+                        case .opencode:
+                            drawOpenCode(in: &ctx, size: size, phase: phase, t: elapsed, reduced: reduceMotion, silhouette: silhouetteOnly, variant: timing.variant)
+                        case .gemini:
+                            drawGemini(in: &ctx, size: size, phase: phase, t: elapsed, reduced: reduceMotion, silhouette: silhouetteOnly)
+                        }
+                    }
                 }
+                .frame(width: 32, height: 30)
             }
         }
-        .frame(width: 32, height: 30)
         .onAppear {
             timing.lastPhase = phase
             timing.phaseStart = .now
@@ -77,6 +91,11 @@ struct AIMascotView: View {
                 timing.variant = Int.random(in: 0..<4)
             }
         }
+    }
+
+    static func geminiGIFAvailable() -> Bool {
+        Bundle.main.url(forResource: "gemini-star-red", withExtension: "gif", subdirectory: "ai-activity") != nil
+            || Bundle.main.url(forResource: "gemini-star-small", withExtension: "gif", subdirectory: "ai-activity") != nil
     }
 
     private func staticElapsed(for phase: AIMascotPhase) -> Double {
@@ -812,5 +831,76 @@ private func drawGemini(
             Path(ellipseIn: CGRect(x: cx - 1.6, y: cy - 1.6, width: 3.2, height: 3.2)),
             with: .color(.white.opacity(silhouette ? 1.0 : 0.95))
         )
+    }
+}
+
+// MARK: - Gemini animated GIF star (NSImageView wrapper)
+
+private struct AnimatedGIFStarView: NSViewRepresentable {
+    let name: String
+    let animate: Bool
+    let template: Bool
+
+    static private var imageCache: [String: NSImage] = [:]
+
+    func makeNSView(context: Context) -> NSImageView {
+        let view = NSImageView(frame: NSRect(x: 0, y: 0, width: 32, height: 30))
+        view.imageScaling = .scaleProportionallyUpOrDown
+        context.coordinator.configure(view, name: name, animate: animate, template: template)
+        return view
+    }
+
+    func updateNSView(_ nsView: NSImageView, context: Context) {
+        context.coordinator.configure(nsView, name: name, animate: animate, template: template)
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    @MainActor
+    final class Coordinator {
+        private var loadedName: String?
+        private var loadedAnimate: Bool?
+        private var loadedTemplate: Bool?
+
+        func configure(_ view: NSImageView, name: String, animate: Bool, template: Bool) {
+            let effectiveAnimate = animate && !template
+            if loadedName == name && loadedAnimate == effectiveAnimate && loadedTemplate == template {
+                return
+            }
+            let baseImage: NSImage?
+            if let cached = AnimatedGIFStarView.imageCache[name] {
+                baseImage = cached
+            } else if let url = Bundle.main.url(forResource: name, withExtension: "gif", subdirectory: "ai-activity"),
+                      let img = NSImage(contentsOf: url) {
+                AnimatedGIFStarView.imageCache[name] = img
+                baseImage = img
+            } else {
+                baseImage = nil
+            }
+            guard let image = baseImage else { return }
+
+            let displayImage: NSImage
+            if template {
+                let copy = image.copy() as? NSImage ?? image
+                copy.isTemplate = true
+                displayImage = copy
+            } else {
+                displayImage = image
+            }
+
+            view.image = displayImage
+            view.animates = effectiveAnimate
+            if template {
+                view.contentTintColor = .white
+            } else {
+                view.contentTintColor = nil
+            }
+
+            loadedName = name
+            loadedAnimate = effectiveAnimate
+            loadedTemplate = template
+        }
     }
 }

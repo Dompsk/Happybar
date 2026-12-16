@@ -54,6 +54,8 @@ The collapsed notch shows the agent, current tool activity and turn completion. 
 
 Hover the OpenCode quota value to see the tokens used in the last five hours per model: input, output, cache read, reasoning and step count, read from OpenCode's local database.
 
+Gemini's mascot plays one of two animated pixel-star GIFs (`Resources/ai-activity/gemini-star-red.gif` / `gemini-star-small.gif`), picked at random on each phase change; with Reduce Motion or silhouette mode it shows a static white first frame, and the GIFs fall back to the original gradient star if they are missing.
+
 ### OpenCode Go allowance (optional)
 
 With a personal OpenCode Go API key, the OpenCode tooltip also shows your remaining Go allowance for the rolling five-hour, weekly and monthly windows, with reset times. Without a key, the tooltip shows only the local per-model detail.
