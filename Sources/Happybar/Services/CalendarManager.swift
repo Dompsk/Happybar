@@ -70,6 +70,65 @@ final class CalendarManager: ObservableObject {
         }
     }
 
+    var writableCalendars: [EKCalendar] {
+        store.calendars(for: .event)
+            .filter { $0.allowsContentModifications }
+            .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+    }
+
+    var defaultWritableCalendar: EKCalendar? {
+        if let def = store.defaultCalendarForNewEvents, def.allowsContentModifications {
+            return def
+        }
+        return writableCalendars.first
+    }
+
+    func requestAccessIfNeeded() async -> Bool {
+        let status = EKEventStore.authorizationStatus(for: .event)
+        authorizationStatus = status
+        if status == .fullAccess {
+            isAuthorized = true
+            loadEvents(for: selectedDate)
+            return true
+        }
+        do {
+            let granted = try await store.requestFullAccessToEvents()
+            isAuthorized = granted
+            authorizationStatus = EKEventStore.authorizationStatus(for: .event)
+            if granted {
+                loadEvents(for: selectedDate)
+            }
+            return granted
+        } catch {
+            Logger(subsystem: "com.dompsk.happybar", category: "calendar").error("Calendar access error: \\(error.localizedDescription)")
+            return false
+        }
+    }
+
+    func createEvent(title: String, start: Date, end: Date, isAllDay: Bool, location: String?, notes: String?, calendar: EKCalendar?) async -> Bool {
+        guard isAuthorized else { return false }
+        let targetCalendar = calendar ?? defaultWritableCalendar
+        guard let targetCalendar else { return false }
+
+        let event = EKEvent(eventStore: store)
+        event.title = title
+        event.startDate = start
+        event.endDate = end
+        event.isAllDay = isAllDay
+        event.location = location
+        event.notes = notes
+        event.calendar = targetCalendar
+
+        do {
+            try store.save(event, span: .thisEvent)
+            loadEvents(for: selectedDate)
+            return true
+        } catch {
+            Logger(subsystem: "com.dompsk.happybar", category: "calendar").error("Create event error: \\(error.localizedDescription)")
+            return false
+        }
+    }
+
     func loadEvents(for date: Date) {
         guard isAuthorized else {
             events = []

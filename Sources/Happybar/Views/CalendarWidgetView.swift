@@ -3,6 +3,11 @@ import SwiftUI
 struct CalendarWidgetView: View {
     @StateObject private var calManager = CalendarManager.shared
 
+    private final class CreatorVisibility: ObservableObject {
+        @Published var show = false
+    }
+    @StateObject private var creator = CreatorVisibility()
+
     private let calendar = Calendar.current
 
     private var daysStrip: [Date] {
@@ -19,6 +24,9 @@ struct CalendarWidgetView: View {
                 Text(monthYearString(for: calManager.selectedDate))
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(.white)
+                    .onTapGesture {
+                        if calManager.isAuthorized { creator.show = true }
+                    }
                 Spacer()
                 if !calendar.isDateInToday(calManager.selectedDate) {
                     Button("Today") {
@@ -27,6 +35,19 @@ struct CalendarWidgetView: View {
                     .buttonStyle(NotchPressButtonStyle())
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.blue)
+                }
+                if calManager.isAuthorized {
+                    Button {
+                        creator.show = true
+                    } label: {
+                        Image(systemName: "plus.circle")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.blue)
+                    }
+                    .buttonStyle(NotchPressButtonStyle())
+                    .popover(isPresented: $creator.show, arrowEdge: .top) {
+                        CalendarEventCreatorView(isPresented: $creator.show, date: calManager.selectedDate)
+                    }
                 }
             }
 
