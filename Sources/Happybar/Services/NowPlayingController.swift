@@ -315,6 +315,18 @@ final class NowPlayingController: ObservableObject {
     }
 
     private func sendCommand(_ cmd: Int) {
+        let bundle = bundleIdentifier
+        // Route the command to the app that originated the displayed track
+        // when we know it. Apple Music and unknown bundles keep the existing
+        // untargeted adapter send.
+        if !bundle.isEmpty, bundle != "com.apple.Music",
+           !bundle.contains(where: { $0.isWhitespace }) {
+            let command = UInt32(cmd)
+            Task.detached {
+                TargetedMediaRemote.shared.send(command: command, bundleIdentifier: bundle)
+            }
+            return
+        }
         guard let scriptURL, let frameworkPath else { return }
         Task.detached {
             let proc = Process()
@@ -356,5 +368,51 @@ final class NowPlayingController: ObservableObject {
     func previousTrack() {
         SettingsManager.shared.performHaptic(.generic)
         sendCommand(5)
+    }
+}
+
+/// Sends MediaRemote transport commands to one specific app by bundle id.
+///
+/// The system MediaRemote framework is loaded once with `dlopen` and the
+/// private `MRMediaRemoteSendCommandToApp` symbol is cached after the first
+/// resolution. Any failure (framework or symbol unavailable) is a silent
+/// no-op: callers must never fall back to an untargeted command for a known
+/// non-Music bundle, because that untargeted routing is what hijacks playback
+/// to Apple Music.
+private final class TargetedMediaRemote: @unchecked Sendable {
+    static let shared = TargetedMediaRemote()
+
+    private typealias SendCommandToApp = @convention(c) (UInt32, CFString) -> Void
+
+    private static let frameworkPath =
+        "/System/Library/PrivateFrameworks/MediaRemote.framework/Versions/A/MediaRemote"
+
+    private let lock = NSLock()
+    // dlopen handles are never closed, so the framework stays loaded for the
+    // lifetime of the process; both the handle and the symbol are resolved
+    // once and then only read.
+    private var frameworkHandle: UnsafeMutableRawPointer?
+    private var sendCommandToApp: SendCommandToApp?
+    private var didResolve = false
+
+    private init() {}
+
+    func send(command: UInt32, bundleIdentifier: String) {
+        lock.lock()
+        if !didResolve {
+            didResolve = true
+            if let handle = dlopen(Self.frameworkPath, RTLD_NOW) {
+                frameworkHandle = handle
+                if let symbol = dlsym(handle, "MRMediaRemoteSendCommandToApp") {
+                    // The private symbol has no Swift declaration; reinterpret
+                    // the raw pointer with its documented C signature.
+                    sendCommandToApp = unsafeBitCast(symbol, to: SendCommandToApp.self)
+                }
+            }
+        }
+        let sendCommandToApp = sendCommandToApp
+        lock.unlock()
+        // Call outside the lock: the MediaRemote call can block on XPC.
+        sendCommandToApp?(command, bundleIdentifier as CFString)
     }
 }
