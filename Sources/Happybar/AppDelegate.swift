@@ -36,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         observeScreenChanges()
         observeSettings()
         TrackpadController.shared.startIfEnabled()
+        ClaudeDesktopMonitor.shared.setEnabled(SettingsManager.shared.claudeDesktopActivityEnabled)
         if SettingsManager.shared.claudeDesktopActivityEnabled {
             ClaudeDesktopMonitor.shared.startIfNeeded()
         }
