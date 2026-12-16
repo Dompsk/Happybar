@@ -65,7 +65,17 @@ func opencodeRows(_ db: String, _ query: String) -> [[String]]? {
     return text.components(separatedBy: "\n").map { $0.components(separatedBy: "\t") }
 }
 
-func opencodeUsage(sessionID: String) -> (currentModel: String?, currentTokens: Int64, breakdown: [(model: String, tokens: Int64)])? {
+struct ModelSums {
+    let model: String
+    let input: Int64
+    let output: Int64
+    let cacheRead: Int64
+    let reasoning: Int64
+    let steps: Int64
+    var tokens: Int64 { input + output }
+}
+
+func opencodeUsage(sessionID: String) -> (currentModel: String?, currentTokens: Int64, breakdown: [ModelSums])? {
     guard let usage = opencodeAllUsage(sessionID: sessionID) else { return nil }
     var shown = Array(usage.breakdown.prefix(6))
     if let currentModel = usage.currentModel, !shown.contains(where: { $0.model == currentModel }),
@@ -75,7 +85,7 @@ func opencodeUsage(sessionID: String) -> (currentModel: String?, currentTokens: 
     return (usage.currentModel, usage.currentTokens, shown)
 }
 
-func opencodeAllUsage(sessionID: String) -> (currentModel: String?, currentTokens: Int64, breakdown: [(model: String, tokens: Int64)])? {
+func opencodeAllUsage(sessionID: String) -> (currentModel: String?, currentTokens: Int64, breakdown: [ModelSums])? {
     let dataHome = ProcessInfo.processInfo.environment["XDG_DATA_HOME"].flatMap { $0.isEmpty ? nil : $0 }
         ?? NSHomeDirectory() + "/.local/share"
     let db = dataHome + "/opencode/opencode.db"
@@ -83,11 +93,12 @@ func opencodeAllUsage(sessionID: String) -> (currentModel: String?, currentToken
     let sid = sessionID.replacingOccurrences(of: "'", with: "''")
     let cutoff = Int64((Date().timeIntervalSince1970 - 18_000) * 1000)
     guard let current = opencodeRows(db, "SELECT json_extract(data,'$.model.id') FROM session_message WHERE type='assistant' AND session_id='\(sid)' ORDER BY time_created DESC LIMIT 1;"),
-          let sums = opencodeRows(db, "SELECT json_extract(data,'$.model.id') AS m, COALESCE(SUM(json_extract(data,'$.tokens.input')+json_extract(data,'$.tokens.output')),0) AS t FROM session_message WHERE type='assistant' AND time_created >= \(cutoff) AND m IS NOT NULL GROUP BY m ORDER BY t DESC;")
+          let sums = opencodeRows(db, "SELECT json_extract(data,'$.model.id') AS m, COALESCE(SUM(json_extract(data,'$.tokens.input')),0), COALESCE(SUM(json_extract(data,'$.tokens.output')),0), COALESCE(SUM(json_extract(data,'$.tokens.cache.read')),0), COALESCE(SUM(json_extract(data,'$.tokens.reasoning')),0), COUNT(*) FROM session_message WHERE type='assistant' AND time_created >= \(cutoff) AND m IS NOT NULL GROUP BY m ORDER BY COALESCE(SUM(json_extract(data,'$.tokens.input')),0) + COALESCE(SUM(json_extract(data,'$.tokens.output')),0) DESC;")
     else { return nil }
-    let breakdown: [(model: String, tokens: Int64)] = sums.compactMap { row in
-        guard row.count == 2, !row[0].isEmpty, let tokens = Int64(row[1]) else { return nil }
-        return (model: row[0], tokens: tokens)
+    let breakdown: [ModelSums] = sums.compactMap { row in
+        guard row.count == 6, !row[0].isEmpty, let input = Int64(row[1]), let output = Int64(row[2]),
+              let cacheRead = Int64(row[3]), let reasoning = Int64(row[4]), let steps = Int64(row[5]) else { return nil }
+        return ModelSums(model: row[0], input: input, output: output, cacheRead: cacheRead, reasoning: reasoning, steps: steps)
     }
     let currentModel = current.first?.first.flatMap { $0.isEmpty ? nil : $0 }
     let currentTokens: Int64
@@ -97,6 +108,150 @@ func opencodeAllUsage(sessionID: String) -> (currentModel: String?, currentToken
         currentTokens = breakdown.reduce(into: Int64(0)) { $0 += $1.tokens }
     }
     return (currentModel, currentTokens, breakdown)
+}
+
+struct GoMeter {
+    let percent: Int
+    let resetsAt: Double
+    let rateLimited: Bool
+
+    var status: String { rateLimited ? "rate-limited" : "ok" }
+}
+
+func goPacked(_ meter: GoMeter) -> String {
+    "\(meter.percent)|\(Int(meter.resetsAt))|\(meter.status)"
+}
+
+struct GoUsage {
+    let rolling: GoMeter?
+    let weekly: GoMeter?
+    let monthly: GoMeter?
+
+    var isEmpty: Bool { rolling == nil && weekly == nil && monthly == nil }
+}
+
+struct GoCache {
+    let attemptedAt: Double?
+    let fetchedAt: Double?
+    let usage: GoUsage?
+}
+
+let goUsageURL = "https://opencode.ai/inference/go/v1/usage"
+
+func goAPIKey() -> String? {
+    let configHome = ProcessInfo.processInfo.environment["XDG_CONFIG_HOME"].flatMap { $0.isEmpty ? nil : $0 }
+        ?? NSHomeDirectory() + "/.config"
+    guard let data = FileManager.default.contents(atPath: configHome + "/opencode/opencode.json"),
+          let config = (try? JSONSerialization.jsonObject(with: data)) as? Object,
+          let provider = config["provider"] as? Object,
+          let go = provider["opencode-go"] as? Object,
+          let options = go["options"] as? Object,
+          let key = options["apiKey"] as? String, !key.isEmpty, !key.hasPrefix("{") else { return nil }
+    return key
+}
+
+func isoSeconds(_ text: String) -> Double? {
+    let fractional = ISO8601DateFormatter()
+    fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    let plain = ISO8601DateFormatter()
+    plain.formatOptions = [.withInternetDateTime]
+    return (fractional.date(from: text) ?? plain.date(from: text))?.timeIntervalSince1970
+}
+
+func goMeter(_ raw: Any?) -> GoMeter? {
+    guard let object = raw as? Object, let status = object["status"] as? String,
+          status == "ok" || status == "rate-limited",
+          let percent = (object["percent"] as? NSNumber)?.doubleValue, percent.isFinite,
+          let text = object["resetsAt"] as? String, let reset = isoSeconds(text) else { return nil }
+    return GoMeter(percent: Int(min(max(percent.rounded(), 0), 100)), resetsAt: reset, rateLimited: status == "rate-limited")
+}
+
+func goMeterFromCache(_ raw: Any?) -> GoMeter? {
+    guard let object = raw as? Object, let percent = (object["percent"] as? NSNumber)?.doubleValue,
+          percent.isFinite, let reset = (object["resetsAt"] as? NSNumber)?.doubleValue, reset.isFinite,
+          let status = object["status"] as? String, status == "ok" || status == "rate-limited" else { return nil }
+    return GoMeter(percent: Int(min(max(percent.rounded(), 0), 100)), resetsAt: reset, rateLimited: status == "rate-limited")
+}
+
+let goCacheURL = URL(fileURLWithPath: NSHomeDirectory() + "/Library/Caches/com.dompsk.happybar/go-usage-cache.json")
+
+func readGoCache() -> GoCache? {
+    guard let data = FileManager.default.contents(atPath: goCacheURL.path),
+          let object = (try? JSONSerialization.jsonObject(with: data)) as? Object else { return nil }
+    let usage = GoUsage(rolling: goMeterFromCache(object["rolling"]), weekly: goMeterFromCache(object["weekly"]),
+                        monthly: goMeterFromCache(object["monthly"]))
+    return GoCache(attemptedAt: (object["attemptedAt"] as? NSNumber)?.doubleValue,
+                   fetchedAt: (object["fetchedAt"] as? NSNumber)?.doubleValue,
+                   usage: usage.isEmpty ? nil : usage)
+}
+
+func writeGoCache(_ cache: GoCache) {
+    var object: Object = [:]
+    if let attemptedAt = cache.attemptedAt { object["attemptedAt"] = attemptedAt }
+    if let fetchedAt = cache.fetchedAt { object["fetchedAt"] = fetchedAt }
+    for (name, meter) in [("rolling", cache.usage?.rolling), ("weekly", cache.usage?.weekly), ("monthly", cache.usage?.monthly)] {
+        if let meter {
+            object[name] = ["percent": meter.percent, "resetsAt": meter.resetsAt, "status": meter.status] as Object
+        }
+    }
+    guard let data = try? JSONSerialization.data(withJSONObject: object) else { return }
+    try? FileManager.default.createDirectory(at: goCacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try? data.write(to: goCacheURL, options: .atomic)
+}
+
+final class GoResponse: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: Data?
+
+    func set(_ data: Data?) {
+        lock.lock(); stored = data; lock.unlock()
+    }
+
+    var value: Data? {
+        lock.lock(); defer { lock.unlock() }
+        return stored
+    }
+}
+
+func fetchGoUsage(key: String) -> GoUsage? {
+    guard let url = URL(string: goUsageURL) else { return nil }
+    var request = URLRequest(url: url)
+    request.timeoutInterval = 4
+    request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+    let session = URLSession(configuration: .ephemeral)
+    let response = GoResponse()
+    let done = DispatchSemaphore(value: 0)
+    session.dataTask(with: request) { data, http, _ in
+        if (http as? HTTPURLResponse)?.statusCode == 200 { response.set(data) }
+        done.signal()
+    }.resume()
+    _ = done.wait(timeout: .now() + 4.5)
+    session.invalidateAndCancel()
+    guard let data = response.value,
+          let object = (try? JSONSerialization.jsonObject(with: data)) as? Object,
+          let usage = object["usage"] as? Object else { return nil }
+    let go = GoUsage(rolling: goMeter(usage["rolling"]), weekly: goMeter(usage["weekly"]), monthly: goMeter(usage["monthly"]))
+    return go.isEmpty ? nil : go
+}
+
+func goUsage() -> GoUsage? {
+    let now = Date().timeIntervalSince1970
+    func recent(_ time: Double?, within seconds: Double) -> Bool {
+        guard let time else { return false }
+        let age = now - time
+        return age >= 0 && age < seconds
+    }
+    let cache = readGoCache()
+    if recent(cache?.fetchedAt, within: 60), let usage = cache?.usage { return usage }
+    let fallback = recent(cache?.fetchedAt, within: 600) ? cache?.usage : nil
+    guard let key = goAPIKey() else { return fallback }
+    if recent(cache?.attemptedAt, within: 60) { return fallback }
+    if let fetched = fetchGoUsage(key: key) {
+        writeGoCache(GoCache(attemptedAt: now, fetchedAt: now, usage: fetched))
+        return fetched
+    }
+    writeGoCache(GoCache(attemptedAt: now, fetchedAt: cache?.fetchedAt, usage: cache?.usage))
+    return fallback
 }
 
 var notice: Object = ["provider": source == "claude-status" ? "claude" : source,
@@ -132,8 +287,15 @@ if source == "opencode", let usage = opencodeUsage(sessionID: event["session_id"
     notice["tokens5h"] = Int(usage.currentTokens)
     if let model = usage.currentModel { notice["modelName"] = model }
     if !usage.breakdown.isEmpty {
-        notice["models5h"] = usage.breakdown.map { "\($0.model)\t\($0.tokens)" }.joined(separator: "\n")
+        notice["models5h"] = usage.breakdown.map {
+            "\($0.model)\t\($0.input)\t\($0.output)\t\($0.cacheRead)\t\($0.reasoning)\t\($0.steps)"
+        }.joined(separator: "\n")
     }
+}
+if source == "opencode", let go = goUsage() {
+    if let meter = go.rolling { notice["go5h"] = goPacked(meter) }
+    if let meter = go.weekly { notice["goWeekly"] = goPacked(meter) }
+    if let meter = go.monthly { notice["goMonthly"] = goPacked(meter) }
 }
 DistributedNotificationCenter.default().postNotificationName(
     Notification.Name("com.dompsk.happybar.ai-activity"), object: nil, userInfo: notice, deliverImmediately: true)

@@ -52,6 +52,29 @@ After installing Happybar, run `python3 Scripts/connect-ai.py` to connect Claude
 
 The collapsed notch shows the agent, current tool activity and turn completion. The percentage is quota **used** in a five-hour window. Codex reads a recent five-hour rate-limit record from the turn's local rollout. Claude Code supplies usage through its status line when available. The connector preserves custom status lines. A dash means no current five-hour measurement, including Gemini CLI and OpenCode events without quota data.
 
+Hover the OpenCode quota value to see the tokens used in the last five hours per model: input, output, cache read, reasoning and step count, read from OpenCode's local database.
+
+### OpenCode Go allowance (optional)
+
+With a personal OpenCode Go API key, the OpenCode tooltip also shows your remaining Go allowance for the rolling five-hour, weekly and monthly windows, with reset times. Without a key, the tooltip shows only the local per-model detail.
+
+1. Create a personal API key at [opencode.ai/console](https://opencode.ai/console).
+2. Add it to `~/.config/opencode/opencode.json` (or `$XDG_CONFIG_HOME/opencode/opencode.json`):
+
+   ```json
+   {
+     "provider": {
+       "opencode-go": {
+         "options": {
+           "apiKey": "YOUR_KEY"
+         }
+       }
+     }
+   }
+   ```
+
+Happybar reads this key only from that file, sends it solely to `https://opencode.ai/inference/go/v1/usage`, and never stores or logs it. Usage is fetched at most once per 60 seconds and cached in `~/Library/Caches/com.dompsk.happybar/go-usage-cache.json`, which contains usage numbers and timestamps only. If the fetch fails, the last result is kept for up to 10 minutes, then the Go section is hidden.
+
 ## Usage & Keyboard Shortcuts
 
 - **Hover** your cursor over the top notch (or click it) to expand.

@@ -41,6 +41,34 @@ struct AIActivity {
 
 }
 
+struct OpenCodeBreakdown {
+    let input: Int64
+    let output: Int64
+    let cacheRead: Int64
+    let reasoning: Int64
+    let steps: Int64
+}
+
+struct OpenCodeModelUsage {
+    let model: String
+    let tokens: Int64
+    let breakdown: OpenCodeBreakdown?
+}
+
+struct GoMeter {
+    let percent: Int
+    let reset: Date
+    let rateLimited: Bool
+}
+
+struct GoUsage {
+    let rolling: GoMeter?
+    let weekly: GoMeter?
+    let monthly: GoMeter?
+
+    var isEmpty: Bool { rolling == nil && weekly == nil && monthly == nil }
+}
+
 @MainActor
 final class AIActivityMonitor: ObservableObject {
     static let shared = AIActivityMonitor()
@@ -83,7 +111,8 @@ final class AIActivityMonitor: ObservableObject {
     @Published private var quotas: [String: (percent: Double, reset: Date)] = [:]
     @Published private(set) var tokens5h: Int64?
     @Published private(set) var modelName: String?
-    @Published private(set) var models5h: [(model: String, tokens: Int64)] = []
+    @Published private(set) var models5h: [OpenCodeModelUsage] = []
+    @Published private(set) var goUsage: GoUsage?
     private var pending: [AIActivity] = []
     private var timer: Task<Void, Never>?
 
@@ -118,6 +147,9 @@ final class AIActivityMonitor: ObservableObject {
             }
             modelName = (info["modelName"] as? String).flatMap { $0.isEmpty ? nil : $0 }
             models5h = parseModels(info["models5h"] as? String)
+            let go = GoUsage(rolling: parseGoMeter(info["go5h"]), weekly: parseGoMeter(info["goWeekly"]),
+                             monthly: parseGoMeter(info["goMonthly"]))
+            goUsage = go.isEmpty ? nil : go
         }
         let now = Date().timeIntervalSince1970
         if let percent = info["used"] as? Double, (0...100).contains(percent),
@@ -139,13 +171,27 @@ final class AIActivityMonitor: ObservableObject {
         }
     }
 
-    private func parseModels(_ text: String?) -> [(model: String, tokens: Int64)] {
+    private func parseModels(_ text: String?) -> [OpenCodeModelUsage] {
         guard let text else { return [] }
         return text.split(separator: "\n").compactMap { line in
-            let parts = line.split(separator: "\t", maxSplits: 1)
-            guard parts.count == 2, let tokens = Int64(parts[1]) else { return nil }
-            return (model: String(parts[0]), tokens: tokens)
+            let parts = line.split(separator: "\t", omittingEmptySubsequences: false)
+            if parts.count == 2, let tokens = Int64(parts[1]) {
+                return OpenCodeModelUsage(model: String(parts[0]), tokens: tokens, breakdown: nil)
+            }
+            let numbers = parts.dropFirst().compactMap { Int64($0) }
+            guard parts.count == 6, !parts[0].isEmpty, numbers.count == 5 else { return nil }
+            let breakdown = OpenCodeBreakdown(input: numbers[0], output: numbers[1], cacheRead: numbers[2],
+                                              reasoning: numbers[3], steps: numbers[4])
+            return OpenCodeModelUsage(model: String(parts[0]), tokens: breakdown.input + breakdown.output, breakdown: breakdown)
         }
+    }
+
+    private func parseGoMeter(_ value: Any?) -> GoMeter? {
+        guard let text = value as? String else { return nil }
+        let parts = text.split(separator: "|", omittingEmptySubsequences: false)
+        guard parts.count == 3, let percent = Int(parts[0]), (0...100).contains(percent),
+              let reset = Double(parts[1]), reset.isFinite, parts[2] == "ok" || parts[2] == "rate-limited" else { return nil }
+        return GoMeter(percent: percent, reset: Date(timeIntervalSince1970: reset), rateLimited: parts[2] == "rate-limited")
     }
 
     private func advance() {
@@ -210,11 +256,40 @@ struct AIActivityBanner: View {
     }
 
     private var opencodeHelp: String {
-        guard !monitor.models5h.isEmpty else {
-            return "ประมาณการจากผลรวม input + output ของเซสชันที่อัปเดตในช่วง 5 ชั่วโมงที่ผ่านมา ในเครื่องนี้เท่านั้น ไม่ใช่โควตาจากผู้ให้บริการ"
+        var sections: [String] = []
+        if monitor.models5h.isEmpty {
+            sections.append("ประมาณการจากผลรวม input + output ของเซสชันที่อัปเดตในช่วง 5 ชั่วโมงที่ผ่านมา ในเครื่องนี้เท่านั้น ไม่ใช่โควตาจากผู้ให้บริการ")
+        } else {
+            let lines = monitor.models5h.map(opencodeModelLine)
+            sections.append((["ใช้ไปใน 5 ชม. แยกตามโมเดล (input+output ไม่รวม cache ในยอดรวม):"] + lines).joined(separator: "\n"))
         }
-        let lines = monitor.models5h.map { "\($0.model): \(compactTokens($0.tokens))" }
-        return (["ใช้ไปใน 5 ชม. แยกตามโมเดล (input+output ไม่รวม cache):"] + lines).joined(separator: "\n")
+        if let go = monitor.goUsage {
+            sections.append(goSection(go))
+        }
+        return sections.joined(separator: "\n\n")
+    }
+
+    private func opencodeModelLine(_ usage: OpenCodeModelUsage) -> String {
+        guard let b = usage.breakdown else { return "\(usage.model): \(compactTokens(usage.tokens))" }
+        return "\(usage.model): in \(compactTokens(b.input)) · out \(compactTokens(b.output)) · cache \(compactTokens(b.cacheRead)) · reasoning \(compactTokens(b.reasoning)) · \(compactTokens(b.steps)) ครั้ง"
+    }
+
+    private func goSection(_ go: GoUsage) -> String {
+        var lines = ["OpenCode Go (ใช้ร่วมทุกโมเดล):"]
+        if let meter = go.rolling {
+            lines.append("5 ชม.: \(goMeterState(meter)) · รีเซ็ตใน \(countdown(to: meter.reset))")
+        }
+        if let meter = go.weekly {
+            lines.append("สัปดาห์: \(goMeterState(meter)) · รีเซ็ต \(meter.reset.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()))")
+        }
+        if let meter = go.monthly {
+            lines.append("เดือน: \(goMeterState(meter)) · รีเซ็ต \(meter.reset.formatted(.dateTime.day().month(.abbreviated).hour().minute()))")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private func goMeterState(_ meter: GoMeter) -> String {
+        meter.rateLimited ? "เต็มแล้ว" : "คงเหลือ \(100 - meter.percent)%"
     }
 
     private func quotaText(_ value: String, caption: String, help: String) -> some View {
