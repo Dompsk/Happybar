@@ -325,6 +325,221 @@ func goUsage() -> GoUsage? {
     return fetched
 }
 
+// Antigravity quota: an opportunistic pull from the fixed quota endpoint,
+// only while the access token in ~/.gemini/oauth_creds.json is still valid.
+// The token is read for the request header only — never logged, posted, or
+// written to the cache (which holds numbers/dates/status only).
+struct AgyMeter {
+    let percentUsed: Int
+    let resetsAt: Double
+    let disabled: Bool
+}
+
+struct AgyUsage {
+    let gemini5h: AgyMeter?
+    let geminiWeekly: AgyMeter?
+    let threeP5h: AgyMeter?
+    let threePWeekly: AgyMeter?
+
+    var isEmpty: Bool { gemini5h == nil && geminiWeekly == nil && threeP5h == nil && threePWeekly == nil }
+}
+
+struct AgyPoolUsage {
+    let fiveHour: AgyMeter?
+    let weekly: AgyMeter?
+}
+
+struct AgyCache {
+    let attemptedAt: Double?
+    let fetchedAt: Double?
+    let usage: AgyUsage?
+}
+
+let agyQuotaURL = "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary"
+let agyCacheURL = URL(fileURLWithPath: NSHomeDirectory() + "/Library/Caches/com.dompsk.happybar/agy-usage-cache.json")
+let agyLockURL = agyCacheURL.deletingLastPathComponent().appendingPathComponent("agy-usage.lock")
+
+/// The stored access token, or nil (→ no fetch at all) when it is missing or
+/// its `expiry_date` (ms epoch) is already past.
+func agyAccessToken() -> String? {
+    guard let data = FileManager.default.contents(atPath: NSHomeDirectory() + "/.gemini/oauth_creds.json"),
+          let object = (try? JSONSerialization.jsonObject(with: data)) as? Object,
+          let token = object["access_token"] as? String, !token.isEmpty,
+          let expiryMs = (object["expiry_date"] as? NSNumber)?.doubleValue, expiryMs.isFinite,
+          expiryMs > Date().timeIntervalSince1970 * 1000 else { return nil }
+    return token
+}
+
+func agyMeter(_ bucket: Object) -> AgyMeter? {
+    guard let resetText = bucket["resetTime"] as? String, let reset = isoSeconds(resetText), reset.isFinite else { return nil }
+    let disabled = (bucket["disabled"] as? NSNumber)?.boolValue ?? false
+    let remainingPercent: Int
+    if disabled {
+        remainingPercent = 0
+    } else if let fraction = (bucket["remainingFraction"] as? NSNumber)?.doubleValue, fraction.isFinite {
+        remainingPercent = Int(min(max((fraction * 100).rounded(), 0), 100))
+    } else {
+        // Proto3 omission of remainingFraction with a reset time means the
+        // bucket is exhausted.
+        remainingPercent = 0
+    }
+    return AgyMeter(percentUsed: 100 - remainingPercent, resetsAt: reset, disabled: disabled)
+}
+
+func agyMeterFromCache(_ raw: Any?) -> AgyMeter? {
+    guard let object = raw as? Object, let percent = (object["percentUsed"] as? NSNumber)?.doubleValue,
+          percent.isFinite, let reset = (object["resetsAt"] as? NSNumber)?.doubleValue, reset.isFinite else { return nil }
+    return AgyMeter(percentUsed: Int(min(max(percent.rounded(), 0), 100)), resetsAt: reset,
+                    disabled: (object["disabled"] as? NSNumber)?.intValue == 1)
+}
+
+func readAgyCache() -> AgyCache? {
+    guard let data = FileManager.default.contents(atPath: agyCacheURL.path),
+          let object = (try? JSONSerialization.jsonObject(with: data)) as? Object else { return nil }
+    let usage = AgyUsage(gemini5h: agyMeterFromCache(object["gemini5h"]), geminiWeekly: agyMeterFromCache(object["geminiWeekly"]),
+                         threeP5h: agyMeterFromCache(object["threeP5h"]), threePWeekly: agyMeterFromCache(object["threePWeekly"]))
+    return AgyCache(attemptedAt: (object["attemptedAt"] as? NSNumber)?.doubleValue,
+                    fetchedAt: (object["fetchedAt"] as? NSNumber)?.doubleValue,
+                    usage: usage.isEmpty ? nil : usage)
+}
+
+/// Returns false when nothing could be persisted, so callers can fail closed.
+func writeAgyCache(_ cache: AgyCache) -> Bool {
+    var object: Object = [:]
+    if let attemptedAt = cache.attemptedAt { object["attemptedAt"] = attemptedAt }
+    if let fetchedAt = cache.fetchedAt { object["fetchedAt"] = fetchedAt }
+    for (name, meter) in [("gemini5h", cache.usage?.gemini5h), ("geminiWeekly", cache.usage?.geminiWeekly),
+                          ("threeP5h", cache.usage?.threeP5h), ("threePWeekly", cache.usage?.threePWeekly)] {
+        if let meter {
+            object[name] = ["percentUsed": meter.percentUsed, "resetsAt": meter.resetsAt,
+                            "disabled": meter.disabled ? 1 : 0] as Object
+        }
+    }
+    guard let data = try? JSONSerialization.data(withJSONObject: object) else { return false }
+    do {
+        try FileManager.default.createDirectory(at: agyCacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: agyCacheURL, options: .atomic)
+        return true
+    } catch {
+        return false
+    }
+}
+
+/// Cross-process lock on the Antigravity usage cache, mirroring `withGoCacheLock`:
+/// the lock is never held across the network fetch, and a busy lock is only
+/// waited for briefly before the caller fails closed to the cached usage.
+func withAgyCacheLock(_ body: () -> Void) -> Bool {
+    try? FileManager.default.createDirectory(at: agyLockURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+    let fd = open(agyLockURL.path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+    guard fd >= 0 else { return false }
+    defer { close(fd) }
+    let deadline = Date().addingTimeInterval(0.2)
+    while flock(fd, LOCK_EX | LOCK_NB) != 0 {
+        guard Date() < deadline else { return false }
+        usleep(10_000)
+    }
+    defer { flock(fd, LOCK_UN) }
+    body()
+    return true
+}
+
+typealias AgyResponse = GoResponse
+
+func fetchAgyUsage(token: String) -> AgyUsage? {
+    guard let url = URL(string: agyQuotaURL) else { return nil }
+    var request = URLRequest(url: url)
+    request.httpMethod = "POST"
+    request.timeoutInterval = 4
+    request.httpBody = Data("{\"project\":\"aicode-consumers\"}".utf8)
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+    request.setValue("antigravity/2.24.0 Darwin/arm64", forHTTPHeaderField: "User-Agent")
+    let session = URLSession(configuration: .ephemeral)
+    let response = AgyResponse()
+    let done = DispatchSemaphore(value: 0)
+    session.dataTask(with: request) { data, http, _ in
+        if (http as? HTTPURLResponse)?.statusCode == 200 { response.set(data) }
+        done.signal()
+    }.resume()
+    _ = done.wait(timeout: .now() + 4.5)
+    session.invalidateAndCancel()
+    guard let data = response.value,
+          let object = (try? JSONSerialization.jsonObject(with: data)) as? Object,
+          let groups = object["groups"] as? [Any] else { return nil }
+    var meters: [String: AgyMeter] = [:]
+    for group in groups {
+        guard let groupObject = group as? Object, let buckets = groupObject["buckets"] as? [Any] else { continue }
+        for raw in buckets {
+            guard let bucket = raw as? Object,
+                  let id = bucket["id"] as? String,
+                  ["gemini-5h", "gemini-weekly", "3p-5h", "3p-weekly"].contains(id),
+                  let meter = agyMeter(bucket) else { continue }
+            meters[id] = meter
+        }
+    }
+    let usage = AgyUsage(gemini5h: meters["gemini-5h"], geminiWeekly: meters["gemini-weekly"],
+                         threeP5h: meters["3p-5h"], threePWeekly: meters["3p-weekly"])
+    return usage.isEmpty ? nil : usage
+}
+
+/// Lock/claim/cache fetch mirroring `goUsage()`: at most one fetch per 60 s
+/// across helper processes (claim persisted under the lock before networking,
+/// judged with a fresh under-lock clock), generation-checked publish, and a
+/// ≤10 min stale fallback on failure.
+func agyCachedUsage(token: String) -> AgyUsage? {
+    func recent(_ time: Double?, within seconds: Double, at clock: Double) -> Bool {
+        guard let time else { return false }
+        let age = clock - time
+        return age >= 0 && age < seconds
+    }
+    func usable(_ cache: AgyCache?, at clock: Double) -> AgyUsage? {
+        recent(cache?.fetchedAt, within: 600, at: clock) ? cache?.usage : nil
+    }
+    let cache = readAgyCache()
+    if recent(cache?.fetchedAt, within: 60, at: Date().timeIntervalSince1970), let usage = cache?.usage { return usage }
+    var claim: Double?
+    var settled: AgyUsage?
+    var fallback: AgyUsage?
+    let locked = withAgyCacheLock {
+        // Reread under the lock, judging freshness against the clock as of now.
+        let cache = readAgyCache()
+        let clock = Date().timeIntervalSince1970
+        fallback = usable(cache, at: clock)
+        if recent(cache?.fetchedAt, within: 60, at: clock), let usage = cache?.usage {
+            settled = usage
+        } else if !recent(cache?.attemptedAt, within: 60, at: clock) {
+            if writeAgyCache(AgyCache(attemptedAt: clock, fetchedAt: cache?.fetchedAt, usage: cache?.usage)) {
+                claim = clock
+            }
+        }
+    }
+    guard locked else { return usable(readAgyCache(), at: Date().timeIntervalSince1970) }
+    guard let claim else { return settled ?? fallback }
+    guard let fetched = fetchAgyUsage(token: token) else { return fallback }
+    _ = withAgyCacheLock {
+        // Publish only while the attempt is still ours.
+        if readAgyCache()?.attemptedAt == claim {
+            _ = writeAgyCache(AgyCache(attemptedAt: claim, fetchedAt: Date().timeIntervalSince1970, usage: fetched))
+        }
+    }
+    return fetched
+}
+
+/// The current pool's meters for `modelName`: claude/gpt models draw on the 3p
+/// pool, everything else (including a missing model) on the gemini pool. An
+/// exhausted (disabled) weekly pool leaves nothing in the 5h pool either.
+func agyUsage(modelName: String) -> AgyPoolUsage? {
+    guard let token = agyAccessToken(), let usage = agyCachedUsage(token: token) else { return nil }
+    let lowered = modelName.lowercased()
+    let is3p = lowered.contains("claude") || lowered.contains("gpt")
+    let weekly = is3p ? usage.threePWeekly : usage.geminiWeekly
+    var fiveHour = is3p ? usage.threeP5h : usage.gemini5h
+    if weekly?.disabled == true, let meter = fiveHour {
+        fiveHour = AgyMeter(percentUsed: 100, resetsAt: meter.resetsAt, disabled: true)
+    }
+    return AgyPoolUsage(fiveHour: fiveHour, weekly: weekly)
+}
+
 // Antigravity (IDE/App/CLI) speaks its own hook schema: camelCase event names,
 // `conversationId`, a nested `toolCall`, and `terminationReason`. Its hooks
 // parse stdout, so every event answers with exactly one JSON object and the
@@ -352,6 +567,15 @@ if source == "antigravity" {
     }
     // An event without a conversation cannot be tied to a banner activity.
     if posts && !session.isEmpty {
+        if let pool = agyUsage(modelName: event["modelName"] as? String ?? "") {
+            if let fiveHour = pool.fiveHour {
+                notice["used"] = Double(fiveHour.percentUsed)
+                notice["reset"] = fiveHour.resetsAt
+            }
+            if let weekly = pool.weekly {
+                notice["agyWeekly"] = "\(weekly.percentUsed)|\(Int(weekly.resetsAt))|\(weekly.disabled ? 1 : 0)"
+            }
+        }
         DistributedNotificationCenter.default().postNotificationName(
             Notification.Name("com.dompsk.happybar.ai-activity"), object: nil, userInfo: notice, deliverImmediately: true)
     }

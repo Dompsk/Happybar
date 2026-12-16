@@ -115,6 +115,7 @@ final class AIActivityMonitor: ObservableObject {
     @Published private(set) var modelName: String?
     @Published private(set) var models5h: [OpenCodeModelUsage] = []
     @Published private(set) var goUsage: GoUsage?
+    @Published private(set) var agyWeekly: (usedPercent: Int, reset: Date, disabled: Bool)?
     private var pending: [AIActivity] = []
     private var timer: Task<Void, Never>?
 
@@ -152,6 +153,9 @@ final class AIActivityMonitor: ObservableObject {
             let go = GoUsage(rolling: parseGoMeter(info["go5h"]), weekly: parseGoMeter(info["goWeekly"]),
                              monthly: parseGoMeter(info["goMonthly"]))
             goUsage = go.isEmpty ? nil : go
+        }
+        if provider == .antigravity {
+            agyWeekly = parseAgyWeekly(info["agyWeekly"])
         }
         let now = Date().timeIntervalSince1970
         if let percent = info["used"] as? Double, (0...100).contains(percent),
@@ -194,6 +198,14 @@ final class AIActivityMonitor: ObservableObject {
         guard parts.count == 3, let percent = Int(parts[0]), (0...100).contains(percent),
               let reset = Double(parts[1]), reset.isFinite, parts[2] == "ok" || parts[2] == "rate-limited" else { return nil }
         return GoMeter(percent: percent, reset: Date(timeIntervalSince1970: reset), rateLimited: parts[2] == "rate-limited")
+    }
+
+    private func parseAgyWeekly(_ value: Any?) -> (usedPercent: Int, reset: Date, disabled: Bool)? {
+        guard let text = value as? String else { return nil }
+        let parts = text.split(separator: "|", omittingEmptySubsequences: false)
+        guard parts.count == 3, let percent = Int(parts[0]), (0...100).contains(percent),
+              let reset = Double(parts[1]), reset.isFinite, parts[2] == "0" || parts[2] == "1" else { return nil }
+        return (usedPercent: percent, reset: Date(timeIntervalSince1970: reset), disabled: parts[2] == "1")
     }
 
     private func advance() {
@@ -314,7 +326,13 @@ struct AIActivityBanner: View {
 
     private var resetHelp: String {
         guard let percent, let reset = monitor.quotaReset else { return "สัดส่วนโควตาที่เหลือในรอบ 5 ชั่วโมง" }
-        return "ใช้ไปแล้ว \(percent)% · รีเซ็ตใน \(countdown(to: reset))"
+        var text = "ใช้ไปแล้ว \(percent)% · รีเซ็ตใน \(countdown(to: reset))"
+        if activity.provider == .antigravity, let weekly = monitor.agyWeekly {
+            let state = weekly.disabled ? "เต็มแล้ว" : "คงเหลือ \(100 - weekly.usedPercent)%"
+            let date = weekly.reset.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())
+            text += "\nสัปดาห์: \(state) · รีเซ็ต \(date)"
+        }
+        return text
     }
 
     private var noDataHelp: String {
