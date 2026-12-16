@@ -27,6 +27,21 @@ def connect(path, provider, events):
     print("Connected", provider)
 
 
+def connect_antigravity(path):
+    hooks = json.loads(path.read_text()) if path.exists() else {}
+    command = f"{shlex.quote(str(helper))} antigravity"
+    # Antigravity reads a top-level named hook set from its own hooks.json;
+    # other keys (and other named sets) are preserved, and re-running replaces
+    # the happybar set instead of appending duplicates.
+    hooks["happybar"] = {
+        "PreInvocation": [{"type": "command", "command": command, "timeout": 10}],
+        "PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": command, "timeout": 10}]}],
+        "Stop": [{"type": "command", "command": command, "timeout": 10}],
+    }
+    atomic_write(path, (json.dumps(hooks, ensure_ascii=False, indent=2) + "\n").encode())
+    print("Connected antigravity")
+
+
 if __name__ == "__main__":
     home = Path.home()
     contents = Path("/Applications/Happybar.app/Contents")
@@ -37,6 +52,7 @@ if __name__ == "__main__":
     connect(Path(os.getenv("CLAUDE_CONFIG_DIR", home / ".claude")) / "settings.json", "claude", common + ["StopFailure"])
     connect(Path(os.getenv("CODEX_HOME", home / ".codex")) / "hooks.json", "codex", common + ["Interrupt"])
     connect(home / ".gemini/settings.json", "gemini", ["BeforeAgent", "BeforeTool", "AfterAgent"])
+    connect_antigravity(home / ".gemini/config/hooks.json")
     plugin = Path(os.getenv("XDG_CONFIG_HOME", home / ".config")) / "opencode/plugins/happybar-activity.js"
     atomic_write(plugin, (contents / "Resources/ai-activity/happybar.js").read_bytes())
     print("Connected opencode")

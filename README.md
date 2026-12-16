@@ -48,13 +48,13 @@ open /Applications/Happybar.app
 
 ## AI activity in the notch
 
-After installing Happybar, run `python3 Scripts/connect-ai.py` to connect Claude Code, Codex, Gemini CLI and OpenCode 2 on this Mac. Reopen the clients to load the integrations. In Codex, review the Happybar hooks in Settings → Hooks or `/hooks`. The installer merges the handlers into the existing configuration.
+After installing Happybar, run `python3 Scripts/connect-ai.py` to connect Claude Code, Codex, Gemini CLI, Google Antigravity and OpenCode 2 on this Mac. Reopen the clients to load the integrations. In Codex, review the Happybar hooks in Settings → Hooks or `/hooks`. The installer merges the handlers into the existing configuration.
 
-The collapsed notch shows the agent, current tool activity and turn completion. The percentage is quota **used** in a five-hour window. Codex reads a recent five-hour rate-limit record from the turn's local rollout. Claude Code supplies usage through its status line when available. The connector preserves custom status lines. A dash means no current five-hour measurement, including Gemini CLI and OpenCode events without quota data.
+The collapsed notch shows the agent, current tool activity and turn completion. The percentage is quota **used** in a five-hour window. Codex reads a recent five-hour rate-limit record from the turn's local rollout. Claude Code supplies usage through its status line when available. The connector preserves custom status lines. A dash means no current five-hour measurement, including Gemini CLI, Antigravity and OpenCode events without quota data.
 
 Hover the OpenCode quota value to see the tokens used in the last five hours per model: input, output, cache read, reasoning and step count, read from OpenCode's local database.
 
-Gemini's mascot plays one of two animated pixel-star GIFs (`Resources/ai-activity/gemini-star-red.gif` / `gemini-star-small.gif`), picked at random on each phase change; with Reduce Motion or silhouette mode it shows a static white first frame, and the GIFs fall back to the original gradient star if they are missing.
+Gemini's mascot plays one of two animated pixel-star GIFs (`Resources/ai-activity/gemini-star-red.gif` / `gemini-star-small.gif`), picked at random on each phase change; Antigravity reuses the same star. With Reduce Motion or silhouette mode the star shows a static white first frame, and the GIFs fall back to the original gradient star if they are missing.
 
 ### OpenCode Go allowance (optional)
 

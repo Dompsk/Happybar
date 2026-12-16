@@ -2,10 +2,15 @@ import Foundation
 
 typealias Object = [String: Any]
 let args = CommandLine.arguments
-guard args.count == 2, ["claude", "codex", "gemini", "opencode", "claude-status"].contains(args[1]) else { exit(0) }
+guard args.count == 2, ["claude", "codex", "gemini", "opencode", "claude-status", "antigravity"].contains(args[1]) else { exit(0) }
 let source = args[1]
 let input = FileHandle.standardInput.readDataToEndOfFile()
-guard let event = (try? JSONSerialization.jsonObject(with: input)) as? Object else { exit(0) }
+guard let event = (try? JSONSerialization.jsonObject(with: input)) as? Object else {
+    // Antigravity parses this helper's stdout, so a malformed payload still has
+    // to answer with a JSON object instead of nothing.
+    if source == "antigravity" { print("{}") }
+    exit(0)
+}
 
 // A rollout can grow to hundreds of MB. Look only at the recent tail, and only
 // at token_count records carrying a five-hour window and a future reset.
@@ -318,6 +323,40 @@ func goUsage() -> GoUsage? {
         }
     }
     return fetched
+}
+
+// Antigravity (IDE/App/CLI) speaks its own hook schema: camelCase event names,
+// `conversationId`, a nested `toolCall`, and `terminationReason`. Its hooks
+// parse stdout, so every event answers with exactly one JSON object and the
+// helper always exits 0.
+if source == "antigravity" {
+    let hookName = event["hookEventName"] as? String ?? ""
+    let session = String((event["conversationId"] as? String ?? event["session_id"] as? String ?? "").prefix(128))
+    var notice: Object = ["provider": "antigravity", "session": session]
+    var posts = false
+    switch hookName {
+    case "SessionStart", "PreInvocation":
+        notice["phase"] = "start"
+        posts = true
+    case "PreToolUse":
+        notice["phase"] = "tool"
+        let tool = ((event["toolCall"] as? Object)?["name"] as? String ?? "").prefix(72)
+        notice["tool"] = String(tool.filter { $0.isLetter || $0.isNumber || "_-.".contains($0) })
+        posts = true
+    case "Stop":
+        let reason = (event["terminationReason"] as? String ?? "").lowercased()
+        notice["phase"] = ["error", "abort", "cancel"].contains(where: reason.contains) ? "interrupted" : "done"
+        posts = true
+    default:
+        break
+    }
+    // An event without a conversation cannot be tied to a banner activity.
+    if posts && !session.isEmpty {
+        DistributedNotificationCenter.default().postNotificationName(
+            Notification.Name("com.dompsk.happybar.ai-activity"), object: nil, userInfo: notice, deliverImmediately: true)
+    }
+    print(hookName == "PreToolUse" ? "{\"decision\":\"allow\"}" : "{}")
+    exit(0)
 }
 
 var notice: Object = ["provider": source == "claude-status" ? "claude" : source,

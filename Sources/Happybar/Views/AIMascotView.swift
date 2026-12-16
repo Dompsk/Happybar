@@ -51,7 +51,7 @@ struct AIMascotView: View {
 
     var body: some View {
         Group {
-            if provider == .gemini && Self.geminiGIFAvailable() {
+            if (provider == .gemini || provider == .antigravity) && Self.geminiGIFAvailable() {
                 Group {
                     if timing.variant % 2 == 0 {
                         AnimatedGIFStarView(
@@ -84,7 +84,7 @@ struct AIMascotView: View {
                             drawCodex(in: &ctx, size: size, phase: phase, t: elapsed, reduced: reduceMotion, silhouette: silhouetteOnly)
                         case .opencode:
                             drawOpenCode(in: &ctx, size: size, phase: phase, t: elapsed, reduced: reduceMotion, silhouette: silhouetteOnly, variant: timing.variant)
-                        case .gemini:
+                        case .gemini, .antigravity:
                             drawGemini(in: &ctx, size: size, phase: phase, t: elapsed, reduced: reduceMotion, silhouette: silhouetteOnly)
                         }
                     }

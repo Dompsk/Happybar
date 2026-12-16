@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum AIProvider: String, CaseIterable {
-    case claude, codex, opencode, gemini
+    case claude, codex, opencode, gemini, antigravity
 
     var name: String {
         switch self {
@@ -9,6 +9,7 @@ enum AIProvider: String, CaseIterable {
         case .codex: "Codex"
         case .opencode: "OpenCode"
         case .gemini: "Gemini"
+        case .antigravity: "Antigravity"
         }
     }
 }
@@ -29,11 +30,12 @@ struct AIActivity {
     }
     private var toolDescription: String {
         switch tool.lowercased().components(separatedBy: ".").last {
-        case "read", "read_file", "read_many_files": "กำลังอ่านไฟล์"
-        case "write", "edit", "write_file", "apply_patch", "replace": "กำลังแก้ไขไฟล์"
-        case "grep", "glob", "search", "search_file_content": "กำลังค้นหาในโปรเจกต์"
-        case "bash", "exec_command", "run_shell_command": "กำลังรันคำสั่ง"
-        case "websearch", "webfetch", "web_search", "google_web_search": "กำลังค้นข้อมูลออนไลน์"
+        case "read", "read_file", "read_many_files", "view_file", "list_dir": "กำลังอ่านไฟล์"
+        case "write", "edit", "write_file", "apply_patch", "replace",
+             "write_to_file", "replace_file_content", "multi_replace_file_content": "กำลังแก้ไขไฟล์"
+        case "grep", "glob", "search", "search_file_content", "find_by_name", "grep_search": "กำลังค้นหาในโปรเจกต์"
+        case "bash", "exec_command", "run_shell_command", "run_command": "กำลังรันคำสั่ง"
+        case "websearch", "webfetch", "web_search", "google_web_search", "search_web", "read_url_content": "กำลังค้นข้อมูลออนไลน์"
         case "exec": "กำลังเรียกใช้เครื่องมือ"
         default: tool.isEmpty ? "กำลังใช้เครื่องมือ" : "กำลังใช้ \(tool)"
         }
@@ -324,6 +326,7 @@ struct AIActivityBanner: View {
             "อ่านข้อมูล tokens จาก OpenCode ไม่ได้ (ไม่พบฐานข้อมูลหรือเข้าถึงไม่ได้)"
                 + (monitor.goUsage.map { "\n\n" + goSection($0) } ?? "")
         case .gemini: "Gemini CLI ไม่รายงานโควตา 5 ชั่วโมง"
+        case .antigravity: "Antigravity ไม่รายงานโควตา 5 ชั่วโมง"
         }
     }
 
