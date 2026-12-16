@@ -265,8 +265,12 @@ struct AIActivityBanner: View {
                       help: opencodeHelp)
         } else if let remaining = percent.map({ 100 - $0 }) {
             percentQuotaView(remaining: remaining)
+        } else if activity.provider == .antigravity, let model = monitor.modelName, !model.isEmpty {
+            Text(model).font(.caption2).foregroundStyle(.secondary)
+                .lineLimit(1).truncationMode(.tail)
+                .frame(maxWidth: 150, alignment: .trailing)
         } else {
-            quotaText("—", caption: dashCaption, help: noDataHelp)
+            EmptyView()
         }
     }
 
@@ -275,13 +279,6 @@ struct AIActivityBanner: View {
             return model
         }
         return "คงเหลือ / 5 ชม."
-    }
-
-    private var dashCaption: String {
-        if activity.provider == .antigravity, let model = monitor.modelName, !model.isEmpty {
-            return model
-        }
-        return "5 ชม."
     }
 
     private func percentQuotaView(remaining: Int) -> some View {
@@ -377,19 +374,6 @@ struct AIActivityBanner: View {
             text += "\nสัปดาห์: \(state) · รีเซ็ต \(date)"
         }
         return text
-    }
-
-    private var noDataHelp: String {
-        switch activity.provider {
-        case .claude, .codex: "เครื่องมือยังไม่ได้รายงานโควตา 5 ชั่วโมง"
-        case .opencode:
-            // The local database can be unavailable while the Go usage cache
-            // is not; the fetched meters are still worth showing.
-            "อ่านข้อมูล tokens จาก OpenCode ไม่ได้ (ไม่พบฐานข้อมูลหรือเข้าถึงไม่ได้)"
-                + (monitor.goUsage.map { "\n\n" + goSection($0) } ?? "")
-        case .gemini: "Gemini CLI ไม่รายงานโควตา 5 ชั่วโมง"
-        case .antigravity: "Antigravity ไม่รายงานโควตา 5 ชั่วโมง"
-        }
     }
 
     private func countdown(to reset: Date) -> String {
