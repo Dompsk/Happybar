@@ -265,39 +265,48 @@ func fetchGoUsage(key: String) -> GoUsage? {
 }
 
 func goUsage() -> GoUsage? {
-    let now = Date().timeIntervalSince1970
-    func recent(_ time: Double?, within seconds: Double) -> Bool {
+    /// `clock` must be read after the cache was read or written: a helper can
+    /// enter before another one stamps a claim or result and still take the
+    /// lock after it, so an entry-time clock would see that stamp as future.
+    func recent(_ time: Double?, within seconds: Double, at clock: Double) -> Bool {
         guard let time else { return false }
-        let age = now - time
+        let age = clock - time
         return age >= 0 && age < seconds
+    }
+    /// Cached usage fetched less than 10 minutes before `clock`.
+    func usable(_ cache: GoCache?, at clock: Double) -> GoUsage? {
+        recent(cache?.fetchedAt, within: 600, at: clock) ? cache?.usage : nil
     }
     // Cache writes are atomic renames, and a cache fetched within the last
     // minute is never rewritten, so it can be served without the lock.
     let cache = readGoCache()
-    if recent(cache?.fetchedAt, within: 60), let usage = cache?.usage { return usage }
-    var fallback = recent(cache?.fetchedAt, within: 600) ? cache?.usage : nil
-    guard let key = goAPIKey() else { return fallback }
+    if recent(cache?.fetchedAt, within: 60, at: Date().timeIntervalSince1970), let usage = cache?.usage { return usage }
+    guard let key = goAPIKey() else { return usable(cache, at: Date().timeIntervalSince1970) }
     // Claim the attempt before any networking. Every helper that finds a
     // recent claim serves the fallback instead of fetching as well.
     var claim: Double?
     var settled: GoUsage?
+    var fallback: GoUsage?
     let locked = withGoCacheLock {
-        // Reread under the lock: another helper may have refreshed or claimed
-        // the cache since the read above.
+        // Reread under the lock, judging freshness against the clock as of now
+        // rather than at entry.
         let cache = readGoCache()
-        fallback = recent(cache?.fetchedAt, within: 600) ? cache?.usage : nil
-        if recent(cache?.fetchedAt, within: 60), let usage = cache?.usage {
+        let clock = Date().timeIntervalSince1970
+        fallback = usable(cache, at: clock)
+        if recent(cache?.fetchedAt, within: 60, at: clock), let usage = cache?.usage {
             settled = usage
-        } else if !recent(cache?.attemptedAt, within: 60) {
-            let stamp = Date().timeIntervalSince1970
-            if writeGoCache(GoCache(attemptedAt: stamp, fetchedAt: cache?.fetchedAt, usage: cache?.usage)) {
-                claim = stamp
+        } else if !recent(cache?.attemptedAt, within: 60, at: clock) {
+            if writeGoCache(GoCache(attemptedAt: clock, fetchedAt: cache?.fetchedAt, usage: cache?.usage)) {
+                claim = clock
             }
         }
     }
-    // Lock busy or unavailable, another helper's claim in force, or the claim
-    // could not be persisted: fail closed to the cache and do not fetch.
-    guard locked, let claim else { return settled ?? fallback }
+    // Lock busy or unavailable: fail closed to the best cache, judged now,
+    // and do not fetch.
+    guard locked else { return usable(readGoCache(), at: Date().timeIntervalSince1970) }
+    // Another helper's claim in force, or the claim could not be persisted:
+    // fail closed to the cache and do not fetch.
+    guard let claim else { return settled ?? fallback }
     guard let fetched = fetchGoUsage(key: key) else { return fallback }
     // A busy lock or failed write here only means this event's result is not
     // cached, so a later event may fetch again; the claim still throttles it.
