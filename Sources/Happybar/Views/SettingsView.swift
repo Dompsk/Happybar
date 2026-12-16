@@ -250,6 +250,9 @@ struct SettingsView: View {
                 Toggle(isOn: $settings.claudeDesktopActivityEnabled) {
                     Text("Claude desktop app activity").frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .onChange(of: settings.claudeDesktopActivityEnabled) { _, newValue in
+                    ClaudeDesktopMonitor.shared.setEnabled(newValue)
+                }
                 Divider()
                 Toggle(isOn: $settings.animateAIMascots) {
                     Text("Animate mascots").frame(maxWidth: .infinity, alignment: .leading)
