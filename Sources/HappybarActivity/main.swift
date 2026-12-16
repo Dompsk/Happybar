@@ -561,7 +561,9 @@ func agyChatTitle(conversationId: String) -> String? {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
     let escaped = conversationId.replacingOccurrences(of: "'", with: "''")
-    process.arguments = ["-separator", "\t", "file:\(db)?mode=ro",
+    // immutable=1 is required: while Antigravity holds the WAL, a plain
+    // mode=ro open fails with SQLITE_CANTOPEN, so titles would always be nil.
+    process.arguments = ["-separator", "\t", "file:\(db)?mode=ro&immutable=1",
         "SELECT title FROM conversation_summaries WHERE conversation_id='\(escaped)' LIMIT 1;"]
     let pipe = Pipe()
     process.standardOutput = pipe
