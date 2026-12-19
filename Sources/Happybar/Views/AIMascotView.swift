@@ -58,7 +58,7 @@ struct AIMascotView: View {
                     template: silhouetteOnly
                 )
                 .frame(width: 32, height: 30)
-                .scaleEffect(0.92)
+                .scaleEffect(1.15)
                 .rotationEffect(phase == .interrupted ? .degrees(-7) : .degrees(0))
                 .opacity(phase == .interrupted ? 0.65 : 1.0)
             } else {
