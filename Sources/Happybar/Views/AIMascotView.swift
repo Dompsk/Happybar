@@ -52,25 +52,13 @@ struct AIMascotView: View {
     var body: some View {
         Group {
             if (provider == .gemini || provider == .antigravity) && Self.geminiGIFAvailable() {
-                Group {
-                    if timing.variant % 2 == 0 {
-                        AnimatedGIFStarView(
-                            name: "gemini-star-red",
-                            animate: !reduceMotion && !silhouetteOnly,
-                            template: silhouetteOnly
-                        )
-                        .frame(width: 32, height: 30)
-                    } else {
-                        AnimatedGIFStarView(
-                            name: "gemini-star-small",
-                            animate: !reduceMotion && !silhouetteOnly,
-                            template: silhouetteOnly
-                        )
-                        .frame(width: 32, height: 30)
-                        .scaleEffect(1.47)
-                        .offset(y: -6)
-                    }
-                }
+                AnimatedGIFStarView(
+                    name: "gemini-star-red",
+                    animate: needsContinuousTimeline && !silhouetteOnly,
+                    template: silhouetteOnly
+                )
+                .frame(width: 32, height: 30)
+                .scaleEffect(0.78)
                 .rotationEffect(phase == .interrupted ? .degrees(-7) : .degrees(0))
                 .opacity(phase == .interrupted ? 0.65 : 1.0)
             } else {
@@ -106,11 +94,14 @@ struct AIMascotView: View {
         }
     }
 
-    static func geminiGIFAvailable() -> Bool {
-        // Both GIFs must be present: the branch picks one by variant, so a
-        // half-packaged bundle could otherwise render an empty mascot.
+    private static let hasGeminiGIFs: Bool = {
+        // Only the single red (bright) star GIF is used now; both-assets
+        // gate is no longer needed.
         Bundle.main.url(forResource: "gemini-star-red", withExtension: "gif", subdirectory: "ai-activity") != nil
-            && Bundle.main.url(forResource: "gemini-star-small", withExtension: "gif", subdirectory: "ai-activity") != nil
+    }()
+
+    static func geminiGIFAvailable() -> Bool {
+        hasGeminiGIFs
     }
 
     private func staticElapsed(for phase: AIMascotPhase) -> Double {
@@ -871,6 +862,11 @@ private struct AnimatedGIFStarView: NSViewRepresentable {
 
     func updateNSView(_ nsView: NSImageView, context: Context) {
         context.coordinator.configure(nsView, name: name, animate: animate, template: template)
+    }
+
+    static func dismantleNSView(_ nsView: NSImageView, coordinator: Coordinator) {
+        nsView.animates = false
+        nsView.image = nil
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSImageView, context: Context) -> CGSize? {
