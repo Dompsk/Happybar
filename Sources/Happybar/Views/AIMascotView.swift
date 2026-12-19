@@ -51,16 +51,27 @@ struct AIMascotView: View {
 
     var body: some View {
         Group {
-            if (provider == .gemini || provider == .antigravity) && Self.geminiGIFAvailable() {
-                AnimatedGIFStarView(
-                    name: "gemini-star-red",
-                    animate: needsContinuousTimeline && !silhouetteOnly,
-                    template: silhouetteOnly
-                )
-                .frame(width: 32, height: 30)
-                .scaleEffect(1.35)
-                .rotationEffect(phase == .interrupted ? .degrees(-7) : .degrees(0))
-                .opacity(phase == .interrupted ? 0.65 : 1.0)
+            if provider == .gemini || provider == .antigravity {
+                let gifName = (provider == .antigravity) ? "antigravity-star" : "gemini-star-red"
+                if Self.gifAvailable(named: gifName) {
+                    AnimatedGIFStarView(
+                        name: gifName,
+                        animate: needsContinuousTimeline && !silhouetteOnly,
+                        template: silhouetteOnly
+                    )
+                    .frame(width: 32, height: 30)
+                    .scaleEffect(1.35)
+                    .rotationEffect(phase == .interrupted ? .degrees(-7) : .degrees(0))
+                    .opacity(phase == .interrupted ? 0.65 : 1.0)
+                } else {
+                    TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !needsContinuousTimeline)) { tick in
+                        let elapsed = reduceMotion ? staticElapsed(for: phase) : max(0, tick.date.timeIntervalSince(timing.phaseStart))
+                        Canvas(opaque: false, colorMode: .linear, rendersAsynchronously: false) { ctx, size in
+                            drawGemini(in: &ctx, size: size, phase: phase, t: elapsed, reduced: reduceMotion, silhouette: silhouetteOnly)
+                        }
+                    }
+                    .frame(width: 32, height: 30)
+                }
             } else {
                 TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !needsContinuousTimeline)) { tick in
                     let elapsed = reduceMotion ? staticElapsed(for: phase) : max(0, tick.date.timeIntervalSince(timing.phaseStart))
@@ -94,14 +105,12 @@ struct AIMascotView: View {
         }
     }
 
-    private static let hasGeminiGIFs: Bool = {
-        // Only the single red (bright) star GIF is used now; both-assets
-        // gate is no longer needed.
-        Bundle.main.url(forResource: "gemini-star-red", withExtension: "gif", subdirectory: "ai-activity") != nil
-    }()
+    private static func gifAvailable(named name: String) -> Bool {
+        Bundle.main.url(forResource: name, withExtension: "gif", subdirectory: "ai-activity") != nil
+    }
 
     static func geminiGIFAvailable() -> Bool {
-        hasGeminiGIFs
+        gifAvailable(named: "gemini-star-red")
     }
 
     private func staticElapsed(for phase: AIMascotPhase) -> Double {
