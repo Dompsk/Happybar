@@ -11,6 +11,9 @@ struct DownloadsView: View {
     @StateObject private var monitor = DownloadsMonitor.shared
     @StateObject private var screenshots = ScreenshotsMonitor.shared
     @StateObject private var state = DownloadsViewState()
+    @ObservedObject private var settings = SettingsManager.shared
+
+    private var theme: HappybarTheme { settings.appTheme }
 
     private var filteredImages: [DownloadItem] {
         DownloadFiltering.filteredImages(monitor.recentImages, filter: state.filter, searchText: state.searchText)
@@ -99,7 +102,7 @@ struct DownloadsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                 Divider()
-                    .background(Color.white.opacity(0.1))
+                    .background(theme.isTerminal ? theme.border : Color.white.opacity(0.1))
 
                 capturesPane
                     .frame(width: 252, alignment: .leading)
@@ -119,16 +122,17 @@ struct DownloadsView: View {
     private var searchField: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
-                .foregroundStyle(.white.opacity(0.5))
-            TextField("Search downloads", text: $state.searchText)
+                .foregroundStyle(theme.textMuted)
+            TextField("Search downloads, screenshots, and recordings", text: $state.searchText)
                 .textFieldStyle(.plain)
-                .foregroundStyle(.white)
+                .font(theme.font(size: 12))
+                .foregroundStyle(theme.textPrimary)
             if !state.searchText.isEmpty {
                 Button {
                     state.searchText = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.white.opacity(0.5))
+                        .foregroundStyle(theme.textMuted)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear search")
@@ -136,10 +140,10 @@ struct DownloadsView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.clear))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(theme.isTerminal ? theme.surface : Color.clear))
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(Color.white.opacity(0.08), lineWidth: 0.8)
+                .stroke(theme.isTerminal ? theme.border : Color.white.opacity(0.08), lineWidth: 0.8)
         )
     }
 
@@ -150,15 +154,22 @@ struct DownloadsView: View {
                     state.filter = option
                 } label: {
                     Text(option.rawValue)
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(state.filter == option ? .white : .white.opacity(0.65))
+                        .font(theme.font(size: 10.5, weight: .medium))
+                        .foregroundStyle(state.filter == option ? (theme.isTerminal ? theme.accentPrimary : .white) : theme.textSecondary)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
                         .background(
-                            Capsule().fill(state.filter == option ? Color.blue.opacity(0.35) : Color.clear)
+                            Capsule().fill(state.filter == option ? theme.accentPrimary.opacity(theme.isTerminal ? 0.22 : 0.35) : Color.clear)
+                        )
+                        .overlay(
+                            Capsule().stroke(
+                                state.filter == option && theme.isTerminal ? theme.accentPrimary.opacity(0.55) : Color.clear,
+                                lineWidth: 0.8
+                            )
                         )
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(state.filter == option ? .isSelected : [])
                 .accessibilityLabel("Filter: \(option.rawValue)")
             }
             Spacer()

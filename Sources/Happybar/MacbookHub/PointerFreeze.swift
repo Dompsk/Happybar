@@ -27,8 +27,10 @@ public final class PointerFreezeController {
     public init() {}
 
     deinit {
+        isFrozen = false
         if let tap {
             CGEvent.tapEnable(tap: tap, enable: false)
+            CFMachPortInvalidate(tap)
         }
         if let runLoopSource {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)

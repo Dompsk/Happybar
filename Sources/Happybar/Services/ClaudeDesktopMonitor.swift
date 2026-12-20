@@ -80,8 +80,12 @@ final class ClaudeDesktopMonitor {
                 startIfNeeded()
             }
         } else {
+            let wasActive = isActive
             stopStream()
             resetState()
+            if wasActive {
+                post(phase: "done")
+            }
         }
     }
 

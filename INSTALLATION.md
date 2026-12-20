@@ -112,6 +112,16 @@ open /Applications/Happybar.app
 
 > HappyBar ใช้ Accessibility เฉพาะสำหรับ global hotkeys — ไม่ดักข้อมูลส่วนตัว
 
+### 🔏 ลายเซ็นเสถียร (Stable Signature) — สำหรับนักพัฒนา
+
+การ rebuild/install ปกติ (`Scripts/install.sh`) ใช้ลายเซ็น ad-hoc ที่เปลี่ยนทุกครั้ง ทำให้ macOS รีเซ็ตสิทธิ์ Accessibility ทุกครั้ง ถ้าต้องการให้สิทธิ์คงอยู่ระหว่าง rebuild ให้ใช้:
+
+```bash
+bash Scripts/sign-local.sh --install
+```
+
+สคริปต์จะ build + install + ad-hoc sign ด้วย identifier คงที่ (`com.dompsk.happybar`) ทำให้สิทธิ์ Accessibility คงอยู่ (ต้องอนุญาตครั้งแรกเท่านั้น)
+
 ---
 
 ## 🗑️ วิธีถอนการติดตั้ง

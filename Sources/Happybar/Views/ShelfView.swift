@@ -10,16 +10,19 @@ private final class ShelfDropState: ObservableObject {
 struct ShelfView: View {
     @StateObject private var shelf = ShelfStore.shared
     @StateObject private var dropState = ShelfDropState()
+    @ObservedObject private var settings = SettingsManager.shared
+
+    private var theme: HappybarTheme { settings.appTheme }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("File Shelf")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.9))
+                    .font(theme.font(size: 12, weight: .semibold))
+                    .foregroundStyle(theme.textPrimary)
                 Text("Drag files here to hold temporarily")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.white.opacity(0.45))
+                    .font(theme.font(size: 10.5))
+                    .foregroundStyle(theme.textMuted)
                 Spacer()
                 if !shelf.items.isEmpty {
                     Button {
@@ -27,8 +30,8 @@ struct ShelfView: View {
                         SettingsManager.shared.performHaptic(.generic)
                     } label: {
                         Text("Clear")
-                            .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.65))
+                            .font(theme.font(size: 10.5, weight: .medium))
+                            .foregroundStyle(theme.textSecondary)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
                             .background(Capsule().fill(Color.clear))
@@ -40,7 +43,7 @@ struct ShelfView: View {
 
             if let error = shelf.lastError {
                 Text(error)
-                    .font(.system(size: 10.5))
+                    .font(theme.font(size: 10.5))
                     .foregroundStyle(.orange)
             }
 
@@ -48,22 +51,22 @@ struct ShelfView: View {
                 VStack(spacing: 6) {
                     Image(systemName: "tray.and.arrow.down.fill")
                         .font(.system(size: 26))
-                        .foregroundStyle(dropState.isTargeted ? .blue : .white.opacity(0.4))
+                        .foregroundStyle(dropState.isTargeted ? theme.accentPrimary : theme.textMuted)
                     Text("Drop files here to stash them")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.75))
+                        .font(theme.font(size: 12, weight: .medium))
+                        .foregroundStyle(theme.textPrimary.opacity(0.82))
                     Text("Drag them out anytime into chats, browser, or Finder")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.white.opacity(0.45))
+                        .font(theme.font(size: 10))
+                        .foregroundStyle(theme.textMuted)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Color.clear)
+                        .fill(theme.isTerminal ? theme.surface.opacity(0.6) : Color.clear)
                         .overlay(
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
                                 .strokeBorder(
-                                    dropState.isTargeted ? Color.blue : Color.white.opacity(0.12),
+                                    dropState.isTargeted ? theme.accentPrimary : (theme.isTerminal ? theme.borderStrong : Color.white.opacity(0.12)),
                                     style: StrokeStyle(lineWidth: 1.2, dash: [5, 4])
                                 )
                         )
@@ -84,10 +87,10 @@ struct ShelfView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Color.clear)
+                        .fill(theme.isTerminal ? theme.surface.opacity(0.6) : Color.clear)
                         .overlay(
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .stroke(dropState.isTargeted ? Color.blue : Color.white.opacity(0.08), lineWidth: 1)
+                                .stroke(dropState.isTargeted ? theme.accentPrimary : (theme.isTerminal ? theme.border : Color.white.opacity(0.08)), lineWidth: 1)
                         )
                 )
             }

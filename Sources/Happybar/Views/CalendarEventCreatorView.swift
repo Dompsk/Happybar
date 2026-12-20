@@ -6,6 +6,9 @@ struct CalendarEventCreatorView: View {
     let date: Date
 
     @StateObject private var calManager = CalendarManager.shared
+    @ObservedObject private var settings = SettingsManager.shared
+
+    private var theme: HappybarTheme { settings.appTheme }
 
     private final class FormState: ObservableObject {
         @Published var title: String = ""
@@ -25,8 +28,8 @@ struct CalendarEventCreatorView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("New Event")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.white)
+                .font(theme.font(size: 13, weight: .semibold))
+                .foregroundStyle(theme.textPrimary)
 
             // Title
             TextField("Title", text: $form.title)
@@ -167,17 +170,23 @@ struct CalendarEventCreatorView: View {
                     }
                 }
                 .buttonStyle(NotchPressButtonStyle())
-                .foregroundStyle(.white)
+                .foregroundStyle(theme.isTerminal && canSave ? theme.canvas : .white)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 5)
-                .background(Capsule().fill(canSave ? Color.blue : Color.gray.opacity(0.4)))
+                .background(Capsule().fill(canSave ? theme.accentPrimary : Color.gray.opacity(0.4)))
                 .disabled(!canSave || form.isSaving)
             }
         }
         .padding(12)
         .frame(maxWidth: 290)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.ultraThinMaterial))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.white.opacity(0.1), lineWidth: 1))
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(theme.isTerminal ? AnyShapeStyle(theme.surface) : AnyShapeStyle(.ultraThinMaterial))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(theme.isTerminal ? theme.borderStrong : Color.white.opacity(0.1), lineWidth: 1)
+        )
         .onAppear {
             form.startDate = dateAt(date, hour: 9, minute: 0)
             form.endDate = dateAt(date, hour: 10, minute: 0)

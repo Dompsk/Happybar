@@ -147,41 +147,40 @@ public final class LevelStore: ObservableObject {
 /// machine: 1 keyboard, brightness 0.001 in a lit room). Best-effort:
 /// any missing piece returns nil and the store keeps its estimate.
 private enum KeyboardBrightnessReader {
-    private typealias MsgIdId = @convention(c) (AnyObject, Selector) -> AnyObject?
-    private typealias MsgUIntId = @convention(c) (AnyObject, Selector) -> UInt
-    private typealias MsgIdUInt = @convention(c) (AnyObject, Selector, UInt) -> AnyObject?
-    private typealias MsgUInt64Id = @convention(c) (AnyObject, Selector) -> UInt64
+    private typealias MsgCopyIds = @convention(c) (AnyObject, Selector) -> Unmanaged<AnyObject>?
     private typealias MsgFloatUInt64 = @convention(c) (AnyObject, Selector, UInt64) -> Float
 
-    nonisolated(unsafe) private static let resolved: (client: AnyObject, keyboardID: UInt64, brightnessFn: MsgFloatUInt64)? = resolve()
+    nonisolated(unsafe) private static let resolved: (client: NSObject, keyboardID: UInt64, brightnessSel: Selector, brightnessFn: MsgFloatUInt64)? = resolve()
 
-    private static func resolve() -> (client: AnyObject, keyboardID: UInt64, brightnessFn: MsgFloatUInt64)? {
+    private static func resolve() -> (client: NSObject, keyboardID: UInt64, brightnessSel: Selector, brightnessFn: MsgFloatUInt64)? {
         guard dlopen("/System/Library/PrivateFrameworks/CoreBrightness.framework/CoreBrightness", RTLD_NOW) != nil,
-              let cls = NSClassFromString("KeyboardBrightnessClient"),
+              let cls = NSClassFromString("KeyboardBrightnessClient") as? NSObject.Type,
               let objcHandle = dlopen("/usr/lib/libobjc.A.dylib", RTLD_NOW),
               let msgSendPtr = dlsym(objcHandle, "objc_msgSend") else {
             return nil
         }
-        let msgIdId = unsafeBitCast(msgSendPtr, to: MsgIdId.self)
-        let msgUIntId = unsafeBitCast(msgSendPtr, to: MsgUIntId.self)
-        let msgIdUInt = unsafeBitCast(msgSendPtr, to: MsgIdUInt.self)
-        let msgUInt64Id = unsafeBitCast(msgSendPtr, to: MsgUInt64Id.self)
-        let msgFloatUInt64 = unsafeBitCast(msgSendPtr, to: MsgFloatUInt64.self)
 
-        guard let alloc = msgIdId(cls, Selector("alloc")),
-              let client = msgIdId(alloc, Selector("init")),
-              let ids = msgIdId(client, Selector("copyKeyboardBacklightIDs")) as? NSArray,
-              msgUIntId(ids, Selector("count")) > 0,
-              let first = msgIdUInt(ids, Selector("objectAtIndex:"), 0) else {
+        let copyIDsSel = NSSelectorFromString("copyKeyboardBacklightIDs")
+        let brightnessSel = NSSelectorFromString("brightnessForKeyboard:")
+        let client = cls.init()
+        guard client.responds(to: copyIDsSel), client.responds(to: brightnessSel) else {
             return nil
         }
-        let keyboardID = msgUInt64Id(first, Selector("unsignedLongLongValue"))
-        return (client, keyboardID, msgFloatUInt64)
+
+        let msgCopyIds = unsafeBitCast(msgSendPtr, to: MsgCopyIds.self)
+        let msgFloatUInt64 = unsafeBitCast(msgSendPtr, to: MsgFloatUInt64.self)
+
+        guard let rawIDs = msgCopyIds(client, copyIDsSel)?.takeRetainedValue(),
+              let ids = rawIDs as? [NSNumber],
+              let first = ids.first else {
+            return nil
+        }
+        return (client, first.uint64Value, brightnessSel, msgFloatUInt64)
     }
 
     static func read() -> Double? {
         guard let resolved else { return nil }
-        let level = resolved.brightnessFn(resolved.client, Selector("brightnessForKeyboard:"), resolved.keyboardID)
+        let level = resolved.brightnessFn(resolved.client, resolved.brightnessSel, resolved.keyboardID)
         guard level.isFinite else { return nil }
         return Double(min(1.0, max(0.0, level)))
     }

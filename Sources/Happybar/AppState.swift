@@ -32,6 +32,11 @@ final class AppState: ObservableObject {
     func open(haptic: Bool = true) {
         intentGeneration &+= 1
         diagLog.debug("AppState.open requested expanded=\(self.isExpanded, privacy: .public) pinned=\(self.isPinned, privacy: .public)")
+        if isSneakPeekVisible {
+            sneakPeekTask?.cancel()
+            sneakPeekTask = nil
+            isSneakPeekVisible = false
+        }
         if !isExpanded {
             if haptic { SettingsManager.shared.performHaptic(.alignment) }
             isExpanded = true

@@ -13,9 +13,17 @@ enum NotchUIMode: String, CaseIterable, Identifiable {
 }
 
 enum VisualizerColorMode: String, CaseIterable, Identifiable {
+    case theme = "Theme"
     case accent = "Accent"
     case rainbow = "Rainbow"
     case white = "White"
+
+    var id: String { rawValue }
+}
+
+enum AIBannerStyle: String, CaseIterable, Identifiable {
+    case compact = "Compact"
+    case slim = "Slim"
 
     var id: String { rawValue }
 }
@@ -29,12 +37,42 @@ final class SettingsManager: ObservableObject {
     @AppStorage("hoverOpenDelay") var hoverOpenDelay: Double = 0.12
     @AppStorage("hoverCloseDelay") var hoverCloseDelay: Double = 0.45
     @AppStorage("enableHaptics") var enableHaptics: Bool = true
+    @AppStorage("showBootSplash") var showBootSplash: Bool = true
     @AppStorage("showMenuBarIcon") var showMenuBarIcon: Bool = true
     @AppStorage("showBatteryInHeader") var showBatteryInHeader: Bool = true
     @AppStorage("lowBatteryAlertEnabled") var lowBatteryAlertEnabled: Bool = true
     @AppStorage("lowBatteryThreshold") var lowBatteryThreshold: Int = 40
     @AppStorage("hideInFullscreen") var hideInFullscreen: Bool = false
     @AppStorage("notchUIMode") var notchUIModeRaw: String = NotchUIMode.auto.rawValue
+    @AppStorage("appTheme") var appThemeRaw: String = HappybarTheme.pureBlack.rawValue
+    @AppStorage("themeBorderGlow") var themeBorderGlow: Bool = true
+
+    // Apple Glass translucent lower-notch backdrop (independent of Theme)
+    @AppStorage("notchGlassEnabled") var notchGlassEnabled: Bool = false
+    @AppStorage("notchGlassOpacity") var notchGlassOpacity: Double = 0.70
+    @AppStorage("notchGlassHeight") var notchGlassHeight: Double = 0.55
+    @AppStorage("notchGlassRimHighlight") var notchGlassRimHighlight: Bool = true
+    @AppStorage("notchGlassDisabledTabs") var notchGlassDisabledTabs: String = ""
+
+    func isGlassEnabled(for tab: AppTab) -> Bool {
+        guard notchGlassEnabled else { return false }
+        return !notchGlassDisabledTabs.split(separator: ",").contains(Substring(tab.rawValue))
+    }
+
+    func setGlassEnabled(_ enabled: Bool, for tab: AppTab) {
+        var disabled = Set(notchGlassDisabledTabs.split(separator: ",").map(String.init))
+        if enabled { disabled.remove(tab.rawValue) } else { disabled.insert(tab.rawValue) }
+        notchGlassDisabledTabs = disabled.sorted().joined(separator: ",")
+        objectWillChange.send()
+    }
+
+    var appTheme: HappybarTheme {
+        get { HappybarTheme(rawValue: appThemeRaw) ?? .pureBlack }
+        set {
+            appThemeRaw = newValue.rawValue
+            objectWillChange.send()
+        }
+    }
 
     var notchUIMode: NotchUIMode {
         get { NotchUIMode(rawValue: notchUIModeRaw) ?? .auto }
@@ -80,6 +118,15 @@ final class SettingsManager: ObservableObject {
     @AppStorage("animateAIMascots") var animateAIMascots = true
     @AppStorage("showAIQuota") var showAIQuota = true
     @AppStorage("hiddenAIProviders") var hiddenAIProviders = ""
+    @AppStorage("aiBannerStyle") var aiBannerStyleRaw: String = AIBannerStyle.compact.rawValue
+
+    var aiBannerStyle: AIBannerStyle {
+        get { AIBannerStyle(rawValue: aiBannerStyleRaw) ?? .compact }
+        set {
+            aiBannerStyleRaw = newValue.rawValue
+            objectWillChange.send()
+        }
+    }
 
     func showsAIProvider(_ provider: AIProvider) -> Bool {
         !hiddenAIProviders.split(separator: ",").contains(Substring(provider.rawValue))

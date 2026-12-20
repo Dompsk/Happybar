@@ -30,13 +30,13 @@ private struct MTTouch {
 }
 
 private typealias MTDeviceRef = UnsafeMutableRawPointer
-private typealias MTCallback = @convention(c) (MTDeviceRef, UnsafeRawPointer, Int, Double, Int) -> Void
+private typealias MTCallback = @convention(c) (MTDeviceRef?, UnsafeRawPointer?, Int, Double, Int) -> Void
 
 private let multitouchFrameCallback: MTCallback = { device, rawTouches, count, _, _ in
-    guard let bridge = MultitouchBridge.activeInstance else { return }
+    guard let bridge = MultitouchBridge.currentActive() else { return }
     let timestamp = CFAbsoluteTimeGetCurrent()
     let samples = bridge.convertFrame(rawTouches: rawTouches, count: count, timestamp: timestamp)
-    let deviceID = bridge.deviceID(for: device)
+    let deviceID = device.map { bridge.deviceID(for: $0) } ?? 0
     let modifiers = bridge.currentModifiers()
     DispatchQueue.main.async {
         bridge.dispatch(samples: samples, modifiers: modifiers, deviceID: deviceID)
@@ -64,18 +64,29 @@ public final class MultitouchBridge: @unchecked Sendable {
 
     public typealias FrameHandler = ([TouchSample], ModifierState, UInt64) -> Void
 
-    nonisolated(unsafe) static var activeInstance: MultitouchBridge?
+    private static let activeLock = NSLock()
+    nonisolated(unsafe) private static weak var activeInstance: MultitouchBridge?
 
-    private typealias CreateListFn = @convention(c) () -> CFArray?
+    fileprivate static func currentActive() -> MultitouchBridge? {
+        activeLock.lock()
+        defer { activeLock.unlock() }
+        return activeInstance
+    }
+
+    private typealias CreateListFn = @convention(c) () -> Unmanaged<CFArray>?
     private typealias RegisterFn = @convention(c) (MTDeviceRef, MTCallback) -> Void
+    private typealias UnregisterFn = @convention(c) (MTDeviceRef, MTCallback) -> Void
     private typealias StartFn = @convention(c) (MTDeviceRef, Int32) -> Int32
     private typealias StopFn = @convention(c) (MTDeviceRef) -> Int32
     private typealias GetDeviceIDFn = @convention(c) (MTDeviceRef, UnsafeMutablePointer<UInt64>) -> Int32
 
     private let onFrames: FrameHandler
     private var devices: [MTDeviceRef] = []
+    private var unregisterFn: UnregisterFn?
     private var stopFn: StopFn?
     private var getDeviceIDFn: GetDeviceIDFn?
+    private let stateLock = NSLock()
+    private var isActive = false
     private let deviceIDLock = NSLock()
     private var deviceIDCache: [MTDeviceRef: UInt64] = [:]
 
@@ -108,18 +119,28 @@ public final class MultitouchBridge: @unchecked Sendable {
             return false
         }
         stopFn = unsafeBitCast(stopPtr, to: StopFn.self)
+        if let unregisterPtr = dlsym(handle, "MTUnregisterContactFrameCallback") {
+            unregisterFn = unsafeBitCast(unregisterPtr, to: UnregisterFn.self)
+        }
         if let getIDPtr = dlsym(handle, "MTDeviceGetDeviceID") {
             getDeviceIDFn = unsafeBitCast(getIDPtr, to: GetDeviceIDFn.self)
         }
         let createList = unsafeBitCast(createListPtr, to: CreateListFn.self)
         let register = unsafeBitCast(registerPtr, to: RegisterFn.self)
         let start = unsafeBitCast(startPtr, to: StartFn.self)
-        guard let deviceList = createList() else {
+        guard let deviceList = createList()?.takeRetainedValue() else {
             Self.debugLog("bridge start FAILED: MTDeviceCreateList nil")
             return false
         }
 
+        stateLock.lock()
+        isActive = true
+        stateLock.unlock()
+
+        Self.activeLock.lock()
         Self.activeInstance = self
+        Self.activeLock.unlock()
+
         let count = CFArrayGetCount(deviceList)
         Self.debugLog("bridge start: \(count) device(s)")
         for i in 0..<count {
@@ -130,28 +151,54 @@ public final class MultitouchBridge: @unchecked Sendable {
             Self.debugLog("bridge device \(i): MTDeviceStart status=\(status)")
             if status == 0 {
                 devices.append(device)
+            } else {
+                unregisterFn?(device, multitouchFrameCallback)
             }
         }
-        return !devices.isEmpty
+        if devices.isEmpty {
+            stateLock.lock()
+            isActive = false
+            stateLock.unlock()
+            Self.activeLock.lock()
+            if Self.activeInstance === self {
+                Self.activeInstance = nil
+            }
+            Self.activeLock.unlock()
+            return false
+        }
+        return true
     }
 
     public func stop() {
-        guard let stopFn, !devices.isEmpty else { return }
-        for device in devices {
-            _ = stopFn(device)
-        }
-        devices.removeAll()
+        stateLock.lock()
+        isActive = false
+        stateLock.unlock()
+
+        Self.activeLock.lock()
         if Self.activeInstance === self {
             Self.activeInstance = nil
         }
+        Self.activeLock.unlock()
+
+        if let stopFn, !devices.isEmpty {
+            for device in devices {
+                unregisterFn?(device, multitouchFrameCallback)
+                _ = stopFn(device)
+            }
+            devices.removeAll()
+        }
+
+        deviceIDLock.lock()
+        deviceIDCache.removeAll()
+        deviceIDLock.unlock()
     }
 
     public static func makeSamples(raw: [RawTouch], timestamp: Double) -> [TouchSample] {
         raw.map { TouchSample(id: $0.id, x: $0.x, y: $0.y, size: $0.size, timestamp: timestamp) }
     }
 
-    fileprivate func convertFrame(rawTouches: UnsafeRawPointer, count: Int, timestamp: Double) -> [TouchSample] {
-        guard count > 0 else { return [] }
+    fileprivate func convertFrame(rawTouches: UnsafeRawPointer?, count: Int, timestamp: Double) -> [TouchSample] {
+        guard let rawTouches, count > 0 else { return [] }
         let touches = rawTouches.bindMemory(to: MTTouch.self, capacity: count)
         var raw: [RawTouch] = []
         raw.reserveCapacity(count)
@@ -187,6 +234,10 @@ public final class MultitouchBridge: @unchecked Sendable {
     private var lastFrameLogAt: Date = .distantPast
 
     func dispatch(samples: [TouchSample], modifiers: ModifierState, deviceID: UInt64) {
+        stateLock.lock()
+        let active = isActive
+        stateLock.unlock()
+        guard active else { return }
         if Self.debugEnabled, !samples.isEmpty, Date().timeIntervalSince(lastFrameLogAt) > 1.0 {
             lastFrameLogAt = Date()
             if let first = samples.first {

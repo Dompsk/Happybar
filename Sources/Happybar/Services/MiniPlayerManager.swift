@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import os
 import SwiftUI
 import WebKit
 
@@ -23,6 +24,8 @@ final class MiniPlayerManager: ObservableObject {
 
     private var panel: MiniPlayerPanel?
     private var cornerIndex: Int = 2 // 0: bottom-right, 1: top-right, 2: top-left, 3: bottom-left
+    private var detectTask: Task<Void, Never>?
+    private var openGeneration: UInt64 = 0
 
     private init() {}
 
@@ -48,40 +51,49 @@ final class MiniPlayerManager: ObservableObject {
         // instant instead of waiting for AppleScript/browser detection.
         self.open(url: nil)
 
-        // Try to detect the active YouTube URL from running browsers
-        Task.detached(priority: .userInitiated) {
-            let detectedURL = Self.detectBrowserYouTubeURL(preferredBundleId: preferredBundleId)
-            await MainActor.run {
-                if let urlStr = detectedURL, let embedURL = Self.makeYouTubeEmbedURL(
-                    from: urlStr,
-                    startSeconds: {
-                        let raw = wasPlaying
-                            ? (startElapsed + Date().timeIntervalSince(startTime))
-                            : startElapsed
-                        let clamped = duration > 0 ? min(raw, duration) : raw
-                        return max(0, Int(clamped))
-                    }()
-                ) {
-                    // Pause browser playback only once the matching Mini Player
-                    // URL is ready, minimizing the audible gap.
-                    if wasPlaying {
-                        NowPlayingController.shared.pause()
-                    }
-                    self.open(url: embedURL)
-                } else if let urlStr = detectedURL, let rawURL = URL(string: urlStr) {
-                    self.open(url: rawURL)
-                } else if !title.isEmpty,
-                          let q = title.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-                          let searchURL = URL(string: "https://m.youtube.com/results?search_query=\(q)") {
-                    self.open(url: searchURL)
-                } else if let home = URL(string: "https://m.youtube.com") {
-                    self.open(url: home)
+        detectTask?.cancel()
+        openGeneration &+= 1
+        let generation = openGeneration
+
+        // Try to detect the active YouTube URL from running browsers off the cooperative thread pool
+        detectTask = Task { @MainActor [weak self] in
+            let detectedURL: String? = await withCheckedContinuation { continuation in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let result = Self.detectBrowserYouTubeURL(preferredBundleId: preferredBundleId)
+                    continuation.resume(returning: result)
                 }
+            }
+            guard let self, !Task.isCancelled, self.isOpen, self.openGeneration == generation else { return }
+
+            if let urlStr = detectedURL, let embedURL = Self.makeYouTubeEmbedURL(
+                from: urlStr,
+                startSeconds: {
+                    let raw = wasPlaying
+                        ? (startElapsed + Date().timeIntervalSince(startTime))
+                        : startElapsed
+                    let clamped = duration > 0 ? min(raw, duration) : raw
+                    return max(0, Int(clamped))
+                }()
+            ) {
+                // Pause browser playback only once the matching Mini Player
+                // URL is ready, minimizing the audible gap.
+                if wasPlaying {
+                    NowPlayingController.shared.pause()
+                }
+                self.open(url: embedURL)
+            } else if let urlStr = detectedURL, let rawURL = URL(string: urlStr),
+                      rawURL.scheme?.lowercased() == "https" {
+                self.open(url: rawURL)
+            } else if !title.isEmpty, let searchURL = Self.makeYouTubeSearchURL(query: title) {
+                self.open(url: searchURL)
+            } else if let home = URL(string: "https://m.youtube.com") {
+                self.open(url: home)
             }
         }
     }
 
     func open(url: URL?) {
+        if let url, url.scheme?.lowercased() != "https" { return }
         currentURL = url
 
         if let panel {
@@ -112,6 +124,7 @@ final class MiniPlayerManager: ObservableObject {
         p.aspectRatio = NSSize(width: 16, height: 9)
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         p.isReleasedWhenClosed = false
+        p.hidesOnDeactivate = false
         p.contentView = NSHostingView(rootView: MiniPlayerView())
         p.orderFrontRegardless()
 
@@ -157,6 +170,9 @@ final class MiniPlayerManager: ObservableObject {
     }
 
     func close() {
+        openGeneration &+= 1
+        detectTask?.cancel()
+        detectTask = nil
         panel?.orderOut(nil)
         currentURL = nil
         isOpen = false
@@ -254,21 +270,43 @@ final class MiniPlayerManager: ObservableObject {
         return nil
     }
 
-    private nonisolated static func runAppleScript(_ source: String) -> String? {
+    private nonisolated static func runAppleScript(_ source: String, timeout: TimeInterval = 4.0) -> String? {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         proc.arguments = ["-e", source]
         let out = Pipe()
         proc.standardOutput = out
-        proc.standardError = Pipe()
+        proc.standardError = FileHandle.nullDevice
         do {
             try proc.run()
-            proc.waitUntilExit()
-            let data = out.fileHandleForReading.readDataToEndOfFile()
-            return String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
         } catch {
             return nil
         }
+
+        let finished = OSAllocatedUnfairLock(initialState: false)
+        let pid = proc.processIdentifier
+        let timeoutWork = DispatchWorkItem {
+            finished.withLock { done in
+                if !done && pid > 0 {
+                    kill(pid, SIGTERM)
+                }
+            }
+        }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout, execute: timeoutWork)
+
+        let data = (try? out.fileHandleForReading.readToEnd()) ?? Data()
+        proc.waitUntilExit()
+        finished.withLock { $0 = true }
+        timeoutWork.cancel()
+
+        guard proc.terminationStatus == 0 else { return nil }
+        return String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private nonisolated static func makeYouTubeSearchURL(query: String) -> URL? {
+        var comps = URLComponents(string: "https://m.youtube.com/results")
+        comps?.queryItems = [URLQueryItem(name: "search_query", value: query)]
+        return comps?.url
     }
 
     nonisolated static func makeYouTubeEmbedURL(from urlString: String, startSeconds: Int) -> URL? {
@@ -276,14 +314,23 @@ final class MiniPlayerManager: ObservableObject {
         var videoID: String?
 
         if let host = url.host, host.contains("youtu.be") {
-            videoID = url.pathComponents.dropFirst().first
+            videoID = url.pathComponents.first(where: { $0 != "/" })
         } else if url.path.contains("/shorts/") {
-            videoID = url.pathComponents.last
+            let comps = url.pathComponents
+            if let idx = comps.firstIndex(of: "shorts"), idx + 1 < comps.count {
+                let candidate = comps[idx + 1]
+                if candidate != "/" {
+                    videoID = candidate
+                }
+            }
         } else if let comps = URLComponents(url: url, resolvingAgainstBaseURL: false) {
             videoID = comps.queryItems?.first(where: { $0.name == "v" })?.value
         }
 
-        guard let id = videoID, !id.isEmpty else { return nil }
+        guard let id = videoID, !id.isEmpty,
+              id.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }) else {
+            return nil
+        }
         let start = max(0, startSeconds)
         return URL(string: "https://www.youtube.com/watch?v=\(id)&t=\(start)s")
     }
@@ -524,6 +571,12 @@ private struct MiniWebView: NSViewRepresentable {
             context.coordinator.lastLoadedURL = url
             webView.load(URLRequest(url: url))
         }
+    }
+
+    static func dismantleNSView(_ webView: WKWebView, coordinator: Coordinator) {
+        webView.stopLoading()
+        webView.configuration.userContentController.removeAllUserScripts()
+        webView.loadHTMLString("", baseURL: nil)
     }
 
     func makeCoordinator() -> Coordinator {

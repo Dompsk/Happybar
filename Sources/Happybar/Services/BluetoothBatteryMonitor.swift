@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import os
 
 struct BluetoothBatteryDevice: Identifiable, Hashable, Sendable {
     var id: String { name }
@@ -19,10 +20,11 @@ final class BluetoothBatteryMonitor: ObservableObject {
     }
 
     private var timer: Timer?
+    private var isRefreshing = false
 
     private init() {
         refresh()
-        let t = Timer.scheduledTimer(withTimeInterval: 45.0, repeats: true) { [weak self] _ in
+        let t = Timer.scheduledTimer(withTimeInterval: 90.0, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.refresh()
             }
@@ -32,12 +34,18 @@ final class BluetoothBatteryMonitor: ObservableObject {
     }
 
     func refresh() {
-        Task.detached(priority: .utility) {
-            let found = Self.queryBluetoothBatteries()
-            await MainActor.run {
-                if self.devices != found {
-                    self.devices = found
+        guard !isRefreshing else { return }
+        isRefreshing = true
+        Task { @MainActor [weak self] in
+            let found: [BluetoothBatteryDevice] = await withCheckedContinuation { continuation in
+                DispatchQueue.global(qos: .utility).async {
+                    continuation.resume(returning: Self.queryBluetoothBatteries())
                 }
+            }
+            guard let self else { return }
+            self.isRefreshing = false
+            if self.devices != found {
+                self.devices = found
             }
         }
     }
@@ -48,7 +56,7 @@ final class BluetoothBatteryMonitor: ObservableObject {
         proc.arguments = ["SPBluetoothDataType", "-json"]
         let pipe = Pipe()
         proc.standardOutput = pipe
-        proc.standardError = Pipe()
+        proc.standardError = FileHandle.nullDevice
 
         do {
             try proc.run()
@@ -56,8 +64,23 @@ final class BluetoothBatteryMonitor: ObservableObject {
             return []
         }
 
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        let finished = OSAllocatedUnfairLock(initialState: false)
+        let pid = proc.processIdentifier
+        let timeoutWork = DispatchWorkItem {
+            finished.withLock { done in
+                if !done && pid > 0 {
+                    kill(pid, SIGTERM)
+                }
+            }
+        }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 15.0, execute: timeoutWork)
+
+        let data = (try? pipe.fileHandleForReading.readToEnd()) ?? Data()
         proc.waitUntilExit()
+        finished.withLock { $0 = true }
+        timeoutWork.cancel()
+
+        guard proc.terminationStatus == 0 else { return [] }
 
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let btList = root["SPBluetoothDataType"] as? [[String: Any]] else {

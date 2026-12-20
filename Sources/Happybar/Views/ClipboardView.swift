@@ -17,6 +17,9 @@ private final class ClipboardUIState: ObservableObject {
 struct ClipboardView: View {
     @StateObject private var clipboard = ClipboardManager.shared
     @StateObject private var ui = ClipboardUIState()
+    @ObservedObject private var settings = SettingsManager.shared
+
+    private var theme: HappybarTheme { settings.appTheme }
 
     private var filteredEntries: [ClipboardEntry] {
         let query = ui.searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -41,25 +44,29 @@ struct ClipboardView: View {
                 HStack(spacing: 5) {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 10.5))
-                        .foregroundStyle(.white.opacity(0.45))
+                        .foregroundStyle(theme.textMuted)
                     TextField("Search clipboard…", text: $ui.searchText)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.white)
+                        .font(theme.font(size: 11))
+                        .foregroundStyle(theme.textPrimary)
                     if !ui.searchText.isEmpty {
                         Button {
                             ui.searchText = ""
                         } label: {
                             Image(systemName: "xmark.circle.fill")
                                 .font(.system(size: 10.5))
-                                .foregroundStyle(.white.opacity(0.45))
+                                .foregroundStyle(theme.textMuted)
                         }
                         .buttonStyle(.plain)
                     }
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.white.opacity(0.08)))
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(theme.isTerminal ? theme.surface : Color.white.opacity(0.08)))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .stroke(theme.isTerminal ? theme.border : Color.clear, lineWidth: 0.8)
+                )
                 .frame(maxWidth: 220)
 
                 HStack(spacing: 3) {
@@ -68,12 +75,12 @@ struct ClipboardView: View {
                             ui.filter = f
                         } label: {
                             Text(f.rawValue)
-                                .font(.system(size: 10, weight: ui.filter == f ? .semibold : .medium))
-                                .foregroundStyle(ui.filter == f ? .white : .white.opacity(0.5))
+                                .font(theme.font(size: 10, weight: ui.filter == f ? .semibold : .medium))
+                                .foregroundStyle(ui.filter == f ? (theme.isTerminal ? theme.accentPrimary : .white) : theme.textSecondary)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 3)
                                 .background(
-                                    Capsule().fill(ui.filter == f ? Color.white.opacity(0.16) : Color.clear)
+                                    Capsule().fill(ui.filter == f ? (theme.isTerminal ? theme.accentPrimary.opacity(0.20) : Color.white.opacity(0.16)) : Color.clear)
                                 )
                                 .contentShape(Capsule())
                         }
@@ -140,25 +147,25 @@ struct ClipboardView: View {
             } else {
                 Image(systemName: isCopied ? "checkmark.circle.fill" : (entry.isPinned ? "pin.fill" : "doc.on.doc"))
                     .font(.system(size: 11.5))
-                    .foregroundStyle(isCopied ? .green : (entry.isPinned ? .orange : .white.opacity(0.5)))
+                    .foregroundStyle(isCopied ? (theme.isTerminal ? theme.accentSecondary : .green) : (entry.isPinned ? (theme.isTerminal ? theme.accentTertiary : .orange) : theme.textMuted))
                     .frame(width: 18)
             }
 
             if let text = entry.textValue {
                 Text(text.replacingOccurrences(of: "\n", with: " "))
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.white.opacity(0.92))
+                    .font(theme.font(size: 11.5))
+                    .foregroundStyle(theme.textPrimary.opacity(0.92))
                     .lineLimit(1)
                     .truncationMode(.tail)
             } else {
                 HStack(spacing: 5) {
                     Text(isCopied ? "Copied image!" : "Image")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(isCopied ? .green : .white.opacity(0.9))
+                        .font(theme.font(size: 11.5, weight: .medium))
+                        .foregroundStyle(isCopied ? (theme.isTerminal ? theme.accentSecondary : .green) : theme.textPrimary.opacity(0.9))
                     if let thumb = entry.thumbnail {
                         Text("\(Int(thumb.size.width))×\(Int(thumb.size.height))")
                             .font(.system(size: 9.5, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.4))
+                            .foregroundStyle(theme.textMuted)
                     }
                 }
             }
@@ -166,8 +173,8 @@ struct ClipboardView: View {
             Spacer(minLength: 6)
 
             Text(timeAgo(entry.date))
-                .font(.system(size: 9.5))
-                .foregroundStyle(.white.opacity(0.38))
+                .font(theme.font(size: 9.5))
+                .foregroundStyle(theme.textMuted)
 
             // Pin / Unpin button
             Button {
@@ -175,7 +182,7 @@ struct ClipboardView: View {
             } label: {
                 Image(systemName: entry.isPinned ? "pin.fill" : "pin")
                     .font(.system(size: 10))
-                    .foregroundStyle(entry.isPinned ? .orange : .white.opacity(0.4))
+                    .foregroundStyle(entry.isPinned ? (theme.isTerminal ? theme.accentTertiary : .orange) : theme.textMuted)
                     .frame(width: 20, height: 20)
                     .contentShape(Circle())
             }
@@ -188,7 +195,7 @@ struct ClipboardView: View {
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.35))
+                    .foregroundStyle(theme.textMuted)
                     .frame(width: 18, height: 18)
                     .contentShape(Circle())
             }
@@ -199,7 +206,13 @@ struct ClipboardView: View {
         .padding(.vertical, 6)
         .background(
             RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(Color.white.opacity(isCopied ? 0.14 : (entry.isPinned ? 0.08 : 0.05)))
+                .fill(theme.isTerminal
+                    ? (isCopied ? theme.accentSecondary.opacity(0.16) : (entry.isPinned ? theme.surfaceElevated : theme.surface))
+                    : Color.white.opacity(isCopied ? 0.14 : (entry.isPinned ? 0.08 : 0.05)))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .stroke(theme.isTerminal ? (entry.isPinned ? theme.accentTertiary.opacity(0.35) : theme.border) : Color.clear, lineWidth: 0.7)
         )
         .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         .onTapGesture {

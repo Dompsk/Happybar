@@ -35,6 +35,7 @@ final class UpdateChecker: ObservableObject {
     private let rawSession = UpdateChecker.makeSession(requestTimeout: 5, resourceTimeout: 5)
     private let apiSession = UpdateChecker.makeSession(requestTimeout: 10, resourceTimeout: 15)
     private let downloadSession = UpdateChecker.makeSession(requestTimeout: 120, resourceTimeout: 300)
+    private var isChecking = false
 
     private init() {
         if let v = defaults.string(forKey: cachedVersionKey) {
@@ -54,13 +55,15 @@ final class UpdateChecker: ObservableObject {
     }
 
     func checkForUpdates(userInitiated: Bool = false) {
+        guard !isChecking else { return }
         let now = Date()
         if !userInitiated, let last = lastCheckDate, now.timeIntervalSince(last) < 86400 {
             return
         }
-        lastCheckDate = now
+        isChecking = true
 
         Task {
+            defer { isChecking = false }
             do {
                 var version: String?
                 var releaseURL: URL?
@@ -79,7 +82,9 @@ final class UpdateChecker: ObservableObject {
 
                 if version == nil {
                     // Fallback to GitHub Releases API (10s request / 15s resource timeout).
-                    let url = URL(string: "https://api.github.com/repos/Dompsk/Happybar/releases/latest")!
+                    guard let url = URL(string: "https://api.github.com/repos/Dompsk/Happybar/releases/latest") else {
+                        throw URLError(.badURL)
+                    }
                     let (data, response) = try await apiSession.data(from: url)
                     let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
 
@@ -88,6 +93,7 @@ final class UpdateChecker: ObservableObject {
                         return
                     }
                     if statusCode == 404 {
+                        lastCheckDate = Date()
                         if userInitiated { showUpToDate() }
                         return
                     }
@@ -106,7 +112,10 @@ final class UpdateChecker: ObservableObject {
                         .compactMap { $0["browser_download_url"] as? String }
                         .first { $0.hasSuffix(".zip") }
                         .flatMap(URL.init(string:))
+                        .flatMap { Self.isAllowedDownloadURL($0) ? $0 : nil }
                 }
+
+                lastCheckDate = Date()
 
                 // Construct URLs from AppVersion so the asset name always matches
                 // what release.sh uploads: Happybar-{version}.zip
@@ -221,52 +230,69 @@ final class UpdateChecker: ObservableObject {
     }
 
     private func downloadAndInstall(assetURL: URL?, fallbackURL: URL) async {
-        guard let assetURL else {
+        guard let assetURL, Self.isAllowedDownloadURL(assetURL) else {
             NSWorkspace.shared.open(fallbackURL)
             return
         }
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         do {
-            let (localURL, _) = try await downloadSession.download(from: assetURL)
-            let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-            try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-            let zipPath = tempDir.appendingPathComponent("Happybar.zip")
-            try FileManager.default.moveItem(at: localURL, to: zipPath)
+            let (localURL, response) = try await downloadSession.download(from: assetURL)
+            if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                try? FileManager.default.removeItem(at: localURL)
+                throw URLError(.badServerResponse)
+            }
 
-            let extractDir = tempDir.appendingPathComponent("extracted")
-            try FileManager.default.createDirectory(at: extractDir, withIntermediateDirectories: true)
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-            process.arguments = ["-x", "-k", zipPath.path, extractDir.path]
-            try process.run()
-            process.waitUntilExit()
-            guard process.terminationStatus == 0 else { throw URLError(.cannotDecodeContentData) }
+            let newApp: URL = try await withCheckedThrowingContinuation { continuation in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    do {
+                        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+                        let zipPath = tempDir.appendingPathComponent("Happybar.zip")
+                        try FileManager.default.moveItem(at: localURL, to: zipPath)
 
-            let enumerator = FileManager.default.enumerator(at: extractDir, includingPropertiesForKeys: nil)
-            var newAppURL: URL?
-            while let file = enumerator?.nextObject() as? URL {
-                if file.pathExtension == "app" {
-                    newAppURL = file
-                    break
+                        let extractDir = tempDir.appendingPathComponent("extracted")
+                        try FileManager.default.createDirectory(at: extractDir, withIntermediateDirectories: true)
+                        let process = Process()
+                        process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+                        process.arguments = ["-x", "-k", zipPath.path, extractDir.path]
+                        process.standardOutput = FileHandle.nullDevice
+                        process.standardError = FileHandle.nullDevice
+                        try process.run()
+                        process.waitUntilExit()
+                        guard process.terminationStatus == 0 else { throw URLError(.cannotDecodeContentData) }
+
+                        let enumerator = FileManager.default.enumerator(at: extractDir, includingPropertiesForKeys: nil)
+                        var newAppURL: URL?
+                        while let file = enumerator?.nextObject() as? URL {
+                            if file.pathExtension == "app" {
+                                newAppURL = file
+                                break
+                            }
+                        }
+                        guard let foundApp = newAppURL else { throw URLError(.fileDoesNotExist) }
+                        guard let extractedBundle = Bundle(url: foundApp),
+                              extractedBundle.bundleIdentifier == "com.dompsk.happybar" else {
+                            throw URLError(.cannotDecodeContentData)
+                        }
+                        continuation.resume(returning: foundApp)
+                    } catch {
+                        continuation.resume(throwing: error)
+                    }
                 }
             }
-            guard let newApp = newAppURL else { throw URLError(.fileDoesNotExist) }
 
             let targetApp = Bundle.main.bundleURL
             let helperScript = tempDir.appendingPathComponent("install_update.sh")
-            // Safe swap: stage a copy next to the target first, move the old
-            // app to a backup (never delete it first), swap in, and only
-            // delete the backup after the new app is in place. Any failure
-            // before the swap leaves the original app untouched; a failure
-            // during the swap restores the backup.
+            let logPath = tempDir.appendingPathComponent("happybar_update.log").path
+            // Safe swap: pass paths as positional arguments ($1, $2, $3) to avoid shell injection.
             let script = """
             #!/bin/zsh
             APP_PID=\(ProcessInfo.processInfo.processIdentifier)
-            LOG=/tmp/happybar_update.log
-            TARGET="\(targetApp.path)"
-            NEWAPP="\(newApp.path)"
+            TARGET="$1"
+            NEWAPP="$2"
+            LOG="$3"
             STAGING="${TARGET}.staging-$$"
             BACKUP="${TARGET}.backup-$$"
-            echo "helper started, waiting for $APP_PID" > $LOG
+            echo "helper started, waiting for $APP_PID" > "$LOG"
             for i in {1..60}; do
               if ! kill -0 $APP_PID 2>/dev/null; then break; fi
               sleep 0.5
@@ -275,45 +301,52 @@ final class UpdateChecker: ObservableObject {
               kill -9 $APP_PID 2>/dev/null || true
               sleep 0.5
             fi
-            echo "app exited" >> $LOG
-            # 1. Stage the new app beside the target (same volume). Abort untouched on failure.
-            if ! /usr/bin/ditto "$NEWAPP" "$STAGING" 2>>$LOG; then
-              echo "staging failed, keeping original app" >> $LOG
+            echo "app exited" >> "$LOG"
+            if ! /usr/bin/ditto "$NEWAPP" "$STAGING" 2>>"$LOG"; then
+              echo "staging failed, keeping original app" >> "$LOG"
               exit 1
             fi
-            # 2. Move the current app aside (atomic rename), then swap in the staged copy.
             if [ -e "$TARGET" ]; then
-              if ! mv "$TARGET" "$BACKUP" 2>>$LOG; then
-                echo "backup move failed, keeping original app" >> $LOG
+              if ! mv "$TARGET" "$BACKUP" 2>>"$LOG"; then
+                echo "backup move failed, keeping original app" >> "$LOG"
                 rm -rf "$STAGING"
                 exit 1
               fi
             fi
-            if ! mv "$STAGING" "$TARGET" 2>>$LOG; then
-              echo "swap failed, restoring backup" >> $LOG
-              if [ -e "$BACKUP" ]; then mv "$BACKUP" "$TARGET" 2>>$LOG; fi
+            if ! mv "$STAGING" "$TARGET" 2>>"$LOG"; then
+              echo "swap failed, restoring backup" >> "$LOG"
+              if [ -e "$BACKUP" ]; then mv "$BACKUP" "$TARGET" 2>>"$LOG"; fi
               rm -rf "$STAGING"
               exit 1
             fi
-            echo "replaced" >> $LOG
-            # 3. New app is in place — now it is safe to delete the backup.
+            echo "replaced" >> "$LOG"
             rm -rf "$BACKUP"
             open "$TARGET"
             """
             try script.write(to: helperScript, atomically: true, encoding: .utf8)
-            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helperScript.path)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helperScript.path)
 
             let helper = Process()
             helper.executableURL = URL(fileURLWithPath: "/bin/zsh")
-            helper.arguments = [helperScript.path]
+            helper.arguments = [helperScript.path, targetApp.path, newApp.path, logPath]
+            helper.standardInput = FileHandle.nullDevice
+            helper.standardOutput = FileHandle.nullDevice
+            helper.standardError = FileHandle.nullDevice
             try helper.run()
 
+            NowPlayingController.shared.shutdown()
             exit(0)
         } catch {
-            _ = await MainActor.run {
-                NSWorkspace.shared.open(fallbackURL)
-            }
+            try? FileManager.default.removeItem(at: tempDir)
+            NSWorkspace.shared.open(fallbackURL)
         }
+    }
+
+    private static func isAllowedDownloadURL(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "https", let host = url.host?.lowercased() else {
+            return false
+        }
+        return host == "github.com" || host == "objects.githubusercontent.com" || host.hasSuffix(".githubusercontent.com")
     }
 
     private func showRateLimited() {

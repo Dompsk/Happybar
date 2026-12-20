@@ -85,7 +85,13 @@ final class TrackpadController: ObservableObject {
     }
     @AppStorage("mbh.haptics") var hapticsRaw: String = HapticStrength.medium.rawValue
     @AppStorage("mbh.preciseSliding") var preciseSliding: Bool = false
-    @AppStorage("mbh.pointerHold") var pointerHold: Bool = true
+    @AppStorage("mbh.pointerHold") var pointerHold: Bool = true {
+        didSet {
+            if !pointerHold {
+                unfreezePointer()
+            }
+        }
+    }
     @AppStorage("mbh.requireModifier") var requireModifier: Bool = false {
         didSet { updateEngineConfig() }
     }
@@ -130,6 +136,7 @@ final class TrackpadController: ObservableObject {
     private let hapticsBridge = HapticsBridge()
     private var watchdogTimer: Timer?
     private var pointerFrozen = false
+    private var cancellables = Set<AnyCancellable>()
 
     private init() {
         let sys = SystemControls()
@@ -142,6 +149,25 @@ final class TrackpadController: ObservableObject {
         self.engine = TrackpadEngine(config: EngineConfig())
         updateEngineConfig()
         self.levelStore.refresh()
+        observeSystemLifecycle()
+    }
+
+    private func observeSystemLifecycle() {
+        let wsCenter = NSWorkspace.shared.notificationCenter
+        for name in [
+            NSWorkspace.willSleepNotification,
+            NSWorkspace.screensDidSleepNotification,
+            NSWorkspace.sessionDidResignActiveNotification
+        ] {
+            wsCenter.publisher(for: name)
+                .receive(on: RunLoop.main)
+                .sink { [weak self] _ in
+                    guard let self else { return }
+                    self.unfreezePointer()
+                    self.engine.reset()
+                }
+                .store(in: &cancellables)
+        }
     }
 
     func startIfEnabled() {
@@ -153,7 +179,8 @@ final class TrackpadController: ObservableObject {
         watchdogTimer = nil
         bridge?.stop()
         bridge = nil
-        unfreezePointer()
+        system.setPointerFrozen(false)
+        pointerFrozen = false
         engine.reset()
         isRunning = false
     }
@@ -195,7 +222,7 @@ final class TrackpadController: ObservableObject {
     private func startBridge() {
         guard bridge == nil else { return }
         let newBridge = MultitouchBridge { [weak self] samples, modifiers, deviceID in
-            Task { @MainActor [weak self] in
+            MainActor.assumeIsolated {
                 self?.process(samples: samples, modifiers: modifiers, deviceID: deviceID)
             }
         }
@@ -203,13 +230,7 @@ final class TrackpadController: ObservableObject {
         if started {
             self.bridge = newBridge
             self.isRunning = true
-            let timer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in
-                Task { @MainActor [weak self] in
-                    self?.tickWatchdog()
-                }
-            }
-            timer.tolerance = 0.04
-            self.watchdogTimer = timer
+            self.armWatchdog()
         } else {
             self.isRunning = false
         }
@@ -224,17 +245,43 @@ final class TrackpadController: ObservableObject {
         ))
     }
 
+    private func armWatchdog() {
+        guard watchdogTimer == nil else { return }
+        let timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.tickWatchdog()
+            }
+        }
+        timer.tolerance = 0.15
+        self.watchdogTimer = timer
+    }
+
     private func tickWatchdog() {
+        guard isRunning else { return }
         let intents = engine.tick(now: CFAbsoluteTimeGetCurrent())
         if !intents.isEmpty {
             handle(intents: intents, modifiers: ModifierState(fineControl: false, requiredModifierHeld: false), deviceID: 0)
         }
+        if pointerFrozen && !engine.isSliding {
+            unfreezePointer()
+        }
+        if !engine.isSliding {
+            watchdogTimer?.invalidate()
+            watchdogTimer = nil
+        }
     }
 
     private func process(samples: [TouchSample], modifiers: ModifierState, deviceID: UInt64) {
+        guard isRunning else { return }
         let intents = engine.handle(frames: samples, modifiers: modifiers)
         if !intents.isEmpty {
             handle(intents: intents, modifiers: modifiers, deviceID: deviceID)
+        }
+        if pointerFrozen && !engine.isSliding {
+            unfreezePointer()
+        }
+        if engine.isSliding && watchdogTimer == nil {
+            armWatchdog()
         }
     }
 

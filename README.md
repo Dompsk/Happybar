@@ -44,6 +44,8 @@ open /Applications/Happybar.app
 
 > **Tip:** To start Happybar automatically every time you log in, open **Settings (`⌘,`) → General → Launch at login**.
 
+> **Stable Accessibility trust:** Rebuilds reset Accessibility permission because the binary is ad-hoc signed with a new signature each time. For a stable signature across rebuilds, run `bash Scripts/sign-local.sh --install` (ad-hoc signed with a fixed identifier).
+
 ---
 
 ## AI activity in the notch

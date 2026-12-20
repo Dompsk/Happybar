@@ -24,6 +24,7 @@ final class CalendarManager: ObservableObject {
 
     private let store = EKEventStore()
     private var storeObserver: NSObjectProtocol?
+    private var reloadTask: Task<Void, Never>?
 
     private init() {
         checkStatus()
@@ -33,8 +34,17 @@ final class CalendarManager: ObservableObject {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.loadEvents(for: self?.selectedDate ?? Date())
+                self?.scheduleReload()
             }
+        }
+    }
+
+    private func scheduleReload() {
+        reloadTask?.cancel()
+        reloadTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard let self, !Task.isCancelled else { return }
+            self.loadEvents(for: self.selectedDate)
         }
     }
 
@@ -113,7 +123,7 @@ final class CalendarManager: ObservableObject {
         let event = EKEvent(eventStore: store)
         event.title = title
         event.startDate = start
-        event.endDate = end
+        event.endDate = max(start, end)
         event.isAllDay = isAllDay
         event.location = location
         event.notes = notes
@@ -141,17 +151,22 @@ final class CalendarManager: ObservableObject {
         let predicate = store.predicateForEvents(withStart: start, end: end, calendars: nil)
         let ekEvents = store.events(matching: predicate).sorted { $0.startDate < $1.startDate }
 
-        events = ekEvents.map { ev in
+        let mapped = ekEvents.map { ev in
             let cgColor = ev.calendar?.cgColor
             let color = cgColor.map { Color(cgColor: $0) } ?? .blue
+            let baseID = ev.eventIdentifier ?? UUID().uuidString
+            let occurrenceID = "\(baseID)-\(ev.startDate.timeIntervalSince1970)"
             return CalendarEventItem(
-                id: ev.eventIdentifier ?? UUID().uuidString,
+                id: occurrenceID,
                 title: ev.title ?? "Untitled",
                 startDate: ev.startDate,
                 endDate: ev.endDate,
                 isAllDay: ev.isAllDay,
                 color: color
             )
+        }
+        if events != mapped {
+            events = mapped
         }
     }
 }

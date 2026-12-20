@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import Foundation
 import os
+import SwiftUI
 
 @MainActor
 final class NowPlayingController: ObservableObject {
@@ -11,15 +12,30 @@ final class NowPlayingController: ObservableObject {
     @Published var artist: String = ""
     @Published var isPlaying: Bool = false
     @Published var artwork: NSImage?
+    @Published var dominantColor: Color?
     @Published var hasTrack: Bool = false
     @Published var duration: Double = 0
     @Published var elapsedTime: Double = 0
     @Published var bundleIdentifier: String = ""
+    @Published var sleepTimerRemainingSeconds: Int = 0
+
+    var isSleepTimerActive: Bool { sleepTimerRemainingSeconds > 0 }
+
+    var sourceAppName: String? {
+        guard !bundleIdentifier.isEmpty,
+              let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier) else {
+            return nil
+        }
+        return appURL.deletingPathExtension().lastPathComponent
+    }
+
+    private var sleepTimer: Timer?
 
     private var process: Process?
     private var pipe: Pipe?
-    private var buffer = ""
-    private var pendingOutput = ""
+    private var errPipe: Pipe?
+    private var buffer = Data()
+    private var pendingOutput = Data()
     private var flushTask: Task<Void, Never>?
     private var progressTimer: Timer?
     private var lastTrackKey: String = ""
@@ -28,6 +44,9 @@ final class NowPlayingController: ObservableObject {
     private var watchdogTimer: Timer?
     private var lastChunkAt = Date()
     private var isShutdown = false
+    private var streamGeneration: UInt64 = 0
+    private var artworkGeneration: UInt64 = 0
+    private var artworkTask: Task<Void, Never>?
 
     // Throttle state
     private var pendingTitle: String = ""
@@ -64,19 +83,34 @@ final class NowPlayingController: ObservableObject {
     func shutdown() {
         guard !isShutdown else { return }
         isShutdown = true
+        streamGeneration &+= 1
+        artworkGeneration &+= 1
+        if let wakeObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
+            self.wakeObserver = nil
+        }
         watchdogTimer?.invalidate()
         watchdogTimer = nil
         progressTimer?.invalidate()
         progressTimer = nil
+        sleepTimer?.invalidate()
+        sleepTimer = nil
         restartTask?.cancel()
+        restartTask = nil
         flushTask?.cancel()
+        flushTask = nil
         applyTask?.cancel()
+        applyTask = nil
+        artworkTask?.cancel()
+        artworkTask = nil
         pipe?.fileHandleForReading.readabilityHandler = nil
+        errPipe?.fileHandleForReading.readabilityHandler = nil
         if let proc = process, proc.isRunning {
             proc.terminate()
         }
         process = nil
         pipe = nil
+        errPipe = nil
     }
 
     /// Restart a stalled stream: if a track is marked playing but no chunk
@@ -139,17 +173,21 @@ final class NowPlayingController: ObservableObject {
     }
 
     private func restartStreaming() {
+        streamGeneration &+= 1
         restartTask?.cancel()
+        restartTask = nil
         flushTask?.cancel()
         flushTask = nil
         pipe?.fileHandleForReading.readabilityHandler = nil
+        errPipe?.fileHandleForReading.readabilityHandler = nil
         if let proc = process, proc.isRunning {
             proc.terminate()
         }
         process = nil
         pipe = nil
-        buffer = ""
-        pendingOutput = ""
+        errPipe = nil
+        buffer.removeAll(keepingCapacity: false)
+        pendingOutput.removeAll(keepingCapacity: false)
         startStreaming()
     }
 
@@ -169,6 +207,8 @@ final class NowPlayingController: ObservableObject {
             }
             return
         }
+        streamGeneration &+= 1
+        let generation = streamGeneration
         lastChunkAt = Date()
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
@@ -190,6 +230,7 @@ final class NowPlayingController: ObservableObject {
             }
         }
         self.pipe = p
+        self.errPipe = errPipe
         self.process = proc
 
         p.fileHandleForReading.readabilityHandler = { [weak self] handle in
@@ -197,50 +238,64 @@ final class NowPlayingController: ObservableObject {
             if data.isEmpty {
                 handle.readabilityHandler = nil
                 Task { @MainActor [weak self] in
-                    self?.flushPendingOutput()
-                    self?.scheduleReconnect()
+                    guard let self, self.streamGeneration == generation, !self.isShutdown else { return }
+                    self.flushPendingOutput()
+                    self.scheduleReconnect()
                 }
                 return
             }
-            if let chunk = String(data: data, encoding: .utf8) {
-                Task { @MainActor [weak self] in
-                    self?.enqueueOutput(chunk)
-                }
+            Task { @MainActor [weak self] in
+                guard let self, self.streamGeneration == generation, !self.isShutdown else { return }
+                self.enqueueOutput(data)
             }
         }
 
         do {
             try proc.run()
         } catch {
+            p.fileHandleForReading.readabilityHandler = nil
+            errPipe.fileHandleForReading.readabilityHandler = nil
+            self.process = nil
+            self.pipe = nil
+            self.errPipe = nil
             Logger(subsystem: "com.dompsk.happybar", category: "nowplaying").error("NowPlaying: failed to launch adapter: \(error.localizedDescription)")
+            scheduleReconnect()
         }
     }
 
-    private func enqueueOutput(_ chunk: String) {
+    private func enqueueOutput(_ chunk: Data) {
         lastChunkAt = Date()
         pendingOutput.append(chunk)
         guard flushTask == nil else { return }
+        let generation = streamGeneration
         flushTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(50))
-            self?.flushPendingOutput()
+            guard let self, !Task.isCancelled, self.streamGeneration == generation else { return }
+            self.flushPendingOutput()
         }
     }
 
     private func flushPendingOutput() {
         let chunk = pendingOutput
-        pendingOutput = ""
+        pendingOutput.removeAll(keepingCapacity: true)
         flushTask = nil
         if !chunk.isEmpty {
             handleChunk(chunk)
         }
     }
 
-    private func handleChunk(_ chunk: String) {
+    private func handleChunk(_ chunk: Data) {
         buffer.append(chunk)
-        while let range = buffer.range(of: "\n") {
-            let line = String(buffer[..<range.lowerBound])
-            buffer = String(buffer[range.upperBound...])
-            if !line.isEmpty {
+        let maxBufferBytes = 16 * 1024 * 1024
+        if buffer.count > maxBufferBytes {
+            buffer.removeAll(keepingCapacity: false)
+            return
+        }
+        let newline = UInt8(ascii: "\n")
+        while let idx = buffer.firstIndex(of: newline) {
+            let lineData = buffer[..<idx]
+            buffer.removeSubrange(...idx)
+            if !lineData.isEmpty, let line = String(data: lineData, encoding: .utf8) {
                 parseLine(line)
             }
         }
@@ -302,40 +357,42 @@ final class NowPlayingController: ObservableObject {
         if pendingArtworkData != lastArtworkData {
             lastArtworkData = pendingArtworkData
             let b64 = pendingArtworkData
-            Task.detached { [weak self] in
+            artworkTask?.cancel()
+            artworkGeneration &+= 1
+            let gen = artworkGeneration
+            artworkTask = Task.detached(priority: .userInitiated) { [weak self] in
                 var img: NSImage? = nil
+                var domColor: Color? = nil
                 if let b64, let d = Data(base64Encoded: b64.trimmingCharacters(in: .whitespacesAndNewlines)) {
                     img = NSImage(data: d)
+                    if let img {
+                        domColor = Self.extractDominantColor(from: img)
+                    }
                 }
                 await MainActor.run {
-                    self?.artwork = img
+                    guard let self, !Task.isCancelled, self.artworkGeneration == gen else { return }
+                    self.artwork = img
+                    self.dominantColor = domColor
                 }
             }
         }
     }
 
     private func sendCommand(_ cmd: Int) {
-        let bundle = bundleIdentifier
-        // Route the command to the app that originated the displayed track
-        // when we know it. Apple Music and unknown bundles keep the existing
-        // untargeted adapter send.
-        if !bundle.isEmpty, bundle != "com.apple.Music",
-           !bundle.contains(where: { $0.isWhitespace }) {
-            let command = UInt32(cmd)
-            Task.detached {
-                TargetedMediaRemote.shared.send(command: command, bundleIdentifier: bundle)
-            }
-            return
-        }
-        guard let scriptURL, let frameworkPath else { return }
-        Task.detached {
+        guard !isShutdown, let scriptURL, let frameworkPath else { return }
+        let scriptPath = scriptURL.path
+        DispatchQueue.global(qos: .userInitiated).async {
             let proc = Process()
             proc.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
-            proc.arguments = [scriptURL.path, frameworkPath, "send", String(cmd)]
+            proc.arguments = [scriptPath, frameworkPath, "send", String(cmd)]
             proc.standardOutput = FileHandle.nullDevice
             proc.standardError = FileHandle.nullDevice
-            try? proc.run()
-            proc.waitUntilExit()
+            do {
+                try proc.run()
+                proc.waitUntilExit()
+            } catch {
+                Logger(subsystem: "com.dompsk.happybar", category: "nowplaying").error("NowPlaying: failed to send command \(cmd): \(error.localizedDescription)")
+            }
         }
     }
 
@@ -369,50 +426,109 @@ final class NowPlayingController: ObservableObject {
         SettingsManager.shared.performHaptic(.generic)
         sendCommand(5)
     }
-}
 
-/// Sends MediaRemote transport commands to one specific app by bundle id.
-///
-/// The system MediaRemote framework is loaded once with `dlopen` and the
-/// private `MRMediaRemoteSendCommandToApp` symbol is cached after the first
-/// resolution. Any failure (framework or symbol unavailable) is a silent
-/// no-op: callers must never fall back to an untargeted command for a known
-/// non-Music bundle, because that untargeted routing is what hijacks playback
-/// to Apple Music.
-private final class TargetedMediaRemote: @unchecked Sendable {
-    static let shared = TargetedMediaRemote()
+    func seek(to seconds: Double) {
+        guard !isShutdown, duration > 0, let scriptURL, let frameworkPath else { return }
+        let clamped = max(0, min(seconds, duration))
+        elapsedTime = clamped
+        let scriptPath = scriptURL.path
+        let posStr = String(format: "%.2f", clamped)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
+            proc.arguments = [scriptPath, frameworkPath, "seek", posStr]
+            proc.standardOutput = FileHandle.nullDevice
+            proc.standardError = FileHandle.nullDevice
+            do {
+                try proc.run()
+                proc.waitUntilExit()
+            } catch {
+                Logger(subsystem: "com.dompsk.happybar", category: "nowplaying").error("NowPlaying: failed to seek to \(posStr): \(error.localizedDescription)")
+            }
+        }
+    }
 
-    private typealias SendCommandToApp = @convention(c) (UInt32, CFString) -> Void
+    func skip(by delta: Double) {
+        guard duration > 0 else { return }
+        SettingsManager.shared.performHaptic(.alignment)
+        seek(to: elapsedTime + delta)
+    }
 
-    private static let frameworkPath =
-        "/System/Library/PrivateFrameworks/MediaRemote.framework/Versions/A/MediaRemote"
+    func openSourceApp() {
+        guard !bundleIdentifier.isEmpty,
+              let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier) else {
+            return
+        }
+        SettingsManager.shared.performHaptic(.generic)
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        NSWorkspace.shared.openApplication(at: appURL, configuration: config)
+    }
 
-    private let lock = NSLock()
-    // dlopen handles are never closed, so the framework stays loaded for the
-    // lifetime of the process; both the handle and the symbol are resolved
-    // once and then only read.
-    private var frameworkHandle: UnsafeMutableRawPointer?
-    private var sendCommandToApp: SendCommandToApp?
-    private var didResolve = false
-
-    private init() {}
-
-    func send(command: UInt32, bundleIdentifier: String) {
-        lock.lock()
-        if !didResolve {
-            didResolve = true
-            if let handle = dlopen(Self.frameworkPath, RTLD_NOW) {
-                frameworkHandle = handle
-                if let symbol = dlsym(handle, "MRMediaRemoteSendCommandToApp") {
-                    // The private symbol has no Swift declaration; reinterpret
-                    // the raw pointer with its documented C signature.
-                    sendCommandToApp = unsafeBitCast(symbol, to: SendCommandToApp.self)
+    func setSleepTimer(minutes: Int) {
+        sleepTimer?.invalidate()
+        sleepTimer = nil
+        SettingsManager.shared.performHaptic(.alignment)
+        guard minutes > 0 else {
+            sleepTimerRemainingSeconds = 0
+            return
+        }
+        sleepTimerRemainingSeconds = minutes * 60
+        let timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if self.sleepTimerRemainingSeconds <= 1 {
+                    self.sleepTimerRemainingSeconds = 0
+                    self.sleepTimer?.invalidate()
+                    self.sleepTimer = nil
+                    if self.isPlaying {
+                        self.pause()
+                    }
+                } else {
+                    self.sleepTimerRemainingSeconds -= 1
                 }
             }
         }
-        let sendCommandToApp = sendCommandToApp
-        lock.unlock()
-        // Call outside the lock: the MediaRemote call can block on XPC.
-        sendCommandToApp?(command, bundleIdentifier as CFString)
+        timer.tolerance = 0.25
+        sleepTimer = timer
+    }
+
+    private nonisolated static func extractDominantColor(from image: NSImage) -> Color? {
+        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        let sampleSize = 8
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        var pixels = [UInt8](repeating: 0, count: sampleSize * sampleSize * 4)
+        guard let ctx = CGContext(
+            data: &pixels,
+            width: sampleSize,
+            height: sampleSize,
+            bitsPerComponent: 8,
+            bytesPerRow: sampleSize * 4,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        ctx.interpolationQuality = .low
+        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: sampleSize, height: sampleSize))
+
+        var rSum: Double = 0
+        var gSum: Double = 0
+        var bSum: Double = 0
+        var weightSum: Double = 0
+        for i in stride(from: 0, to: pixels.count, by: 4) {
+            let r = Double(pixels[i]) / 255.0
+            let g = Double(pixels[i + 1]) / 255.0
+            let b = Double(pixels[i + 2]) / 255.0
+            let maxC = max(r, max(g, b))
+            let minC = min(r, min(g, b))
+            // Prefer vibrant pixels over near-black or pure white
+            let sat = maxC > 0 ? (maxC - minC) / maxC : 0
+            let weight = 0.25 + sat * 1.5
+            rSum += r * weight
+            gSum += g * weight
+            bSum += b * weight
+            weightSum += weight
+        }
+        guard weightSum > 0 else { return nil }
+        return Color(red: rSum / weightSum, green: gSum / weightSum, blue: bSum / weightSum)
     }
 }

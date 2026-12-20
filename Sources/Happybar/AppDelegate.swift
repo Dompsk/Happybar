@@ -42,15 +42,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         installTerminationSignals()
         UpdateChecker.shared.checkForUpdates()
+        if SettingsManager.shared.showBootSplash {
+            BootSplashWindowController.shared.show()
+        }
 
-        // Close any auto-created SwiftUI window, but never the notch or Mini Player panels.
-        for window in NSApp.windows where window !== panel && !(window is MiniPlayerPanel) && window.title != "Happybar Settings" {
+        // Close any auto-created SwiftUI window, but never the notch, Mini Player, or status bar windows.
+        for window in NSApp.windows where window !== panel
+            && !(window is MiniPlayerPanel)
+            && window.title != "Happybar Settings"
+            && !window.className.contains("StatusBar")
+        {
             window.orderOut(nil)
             window.close()
         }
+
+        // Release text-field focus when the notch collapses so an invisible
+        // collapsed panel never intercepts keyboard input.
+        AppState.shared.$isExpanded
+            .removeDuplicates()
+            .sink { [weak self] expanded in
+                guard !expanded, let panel = self?.panel, panel.isKeyWindow else { return }
+                panel.makeFirstResponder(nil)
+                panel.resignKey()
+            }
+            .store(in: &cancellables)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        axPollTimer?.invalidate()
+        axPollTimer = nil
+        if let globalKeyMonitor {
+            NSEvent.removeMonitor(globalKeyMonitor)
+            self.globalKeyMonitor = nil
+        }
+        if let localKeyMonitor {
+            NSEvent.removeMonitor(localKeyMonitor)
+            self.localKeyMonitor = nil
+        }
         // Stop the MediaRemote stream child process so it is not orphaned
         // (SIGTERM/kill loses the singleton deinit, leaving perl streamers behind).
         NowPlayingController.shared.shutdown()
@@ -61,13 +89,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var terminationSources: [DispatchSourceSignal] = []
 
     /// SIGTERM/SIGINT (e.g. `pkill Happybar`) bypass applicationWillTerminate,
-    /// so clean up the stream child explicitly before exiting.
+    /// so clean up the stream child, caffeinate, and trackpad freeze explicitly before exiting.
     private func installTerminationSignals() {
         for sig in [SIGTERM, SIGINT] {
             signal(sig, SIG_IGN)
             let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
             source.setEventHandler {
                 NowPlayingController.shared.shutdown()
+                KeepAwakeManager.shared.deactivate()
+                TrackpadController.shared.stop()
                 exit(0)
             }
             source.resume()
@@ -93,6 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.level = .mainMenu + 3
         panel.hasShadow = false
         panel.isReleasedWhenClosed = false
+        panel.hidesOnDeactivate = false
         panel.acceptsMouseMovedEvents = true
         panel.becomesKeyOnlyIfNeeded = true
         applyFullscreenBehavior(to: panel)
@@ -110,10 +141,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func applyFullscreenBehavior(to panel: NSPanel) {
-        if SettingsManager.shared.hideInFullscreen {
-            panel.collectionBehavior = [.stationary, .canJoinAllSpaces, .ignoresCycle]
-        } else {
-            panel.collectionBehavior = [.fullScreenAuxiliary, .stationary, .canJoinAllSpaces, .ignoresCycle]
+        let desired: NSWindow.CollectionBehavior = SettingsManager.shared.hideInFullscreen
+            ? [.stationary, .canJoinAllSpaces, .ignoresCycle]
+            : [.fullScreenAuxiliary, .stationary, .canJoinAllSpaces, .ignoresCycle]
+        if panel.collectionBehavior != desired {
+            panel.collectionBehavior = desired
         }
     }
 
@@ -126,7 +158,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             y = screen.frame.maxY - panelHeight
         }
-        panel.setFrame(NSRect(x: x, y: y, width: panelWidth, height: panelHeight), display: true)
+        let targetFrame = NSRect(x: x, y: y, width: panelWidth, height: panelHeight)
+        if panel.frame != targetFrame {
+            panel.setFrame(targetFrame, display: true)
+        }
     }
 
     private func usePillMode(for screen: NSScreen) -> Bool {
@@ -183,6 +218,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(tabsItem)
 
         menu.addItem(.separator())
+        menu.addItem(withTitle: "Replay Boot Effect", action: #selector(menuReplayBoot), keyEquivalent: "")
         menu.addItem(withTitle: "Settings…", action: #selector(menuOpenSettings), keyEquivalent: ",")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Happybar", action: #selector(menuQuit), keyEquivalent: "q")
@@ -208,6 +244,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let self else { return }
                 if let panel = self.panel {
                     self.applyFullscreenBehavior(to: panel)
+                    self.positionPanel(panel)
                 }
                 if SettingsManager.shared.showMenuBarIcon {
                     if self.statusItem == nil { self.setupStatusItem() }
@@ -264,7 +301,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _ = AXIsProcessTrustedWithOptions(options)
 
         axPollTimer?.invalidate()
-        let timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
+        let timer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self, AXIsProcessTrusted() else { return }
                 self.axPollTimer?.invalidate()
@@ -273,7 +310,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.reregisterKeyboardMonitors()
             }
         }
-        timer.tolerance = 0.5
+        timer.tolerance = 1.0
         axPollTimer = timer
     }
 
@@ -393,6 +430,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppState.shared.open(haptic: true)
     }
 
+    @objc private func menuReplayBoot() { BootSplashWindowController.shared.show() }
     @objc private func menuOpenSettings() { openSettings() }
     @objc private func menuQuit() {
         KeepAwakeManager.shared.deactivate()

@@ -13,7 +13,6 @@ final class DownloadsMonitor: ObservableObject {
         "png", "jpg", "jpeg", "gif", "heic", "heif", "webp", "tiff", "tif", "bmp", "raw"
     ]
 
-    private var folderDescriptor: Int32 = -1
     private var watcherSource: DispatchSourceFileSystemObject?
     private var debounceTask: Task<Void, Never>?
     private var fallbackTimer: Timer?
@@ -33,8 +32,8 @@ final class DownloadsMonitor: ObservableObject {
         started = true
         refresh()
         startWatchingDownloads()
-        // Lightweight fallback check every 30s with generous tolerance in case of edge-case FS events
-        let timer = Timer.scheduledTimer(withTimeInterval: 30.0, repeats: true) { [weak self] _ in
+        // Lightweight fallback check every 90s with generous tolerance in case of edge-case FS events
+        let timer = Timer.scheduledTimer(withTimeInterval: 90.0, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.refresh()
             }
@@ -44,12 +43,12 @@ final class DownloadsMonitor: ObservableObject {
     }
 
     private func startWatchingDownloads() {
+        guard watcherSource == nil else { return }
         guard let downloadsURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first else {
             return
         }
         let fd = open(downloadsURL.path, O_EVTONLY)
         guard fd >= 0 else { return }
-        folderDescriptor = fd
 
         let source = DispatchSource.makeFileSystemObjectSource(
             fileDescriptor: fd,
@@ -78,6 +77,9 @@ final class DownloadsMonitor: ObservableObject {
     }
 
     func refresh() {
+        if started && watcherSource == nil {
+            startWatchingDownloads()
+        }
         refreshGeneration &+= 1
         let generation = refreshGeneration
         Task.detached(priority: .utility) {

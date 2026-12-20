@@ -88,7 +88,7 @@ final class HappybarCoreTests: XCTestCase {
         let desktop = URL(fileURLWithPath: "/Users/test/Desktop", isDirectory: true)
         XCTAssertEqual(ScreenshotDetection.expandedLocation(nil, desktopURL: desktop), desktop)
         XCTAssertEqual(ScreenshotDetection.expandedLocation("   ", desktopURL: desktop), desktop)
-        XCTAssertEqual(ScreenshotDetection.expandedLocation("~/Capture", desktopURL: desktop).path, "/Users/test/Capture")
+        XCTAssertEqual(ScreenshotDetection.expandedLocation("~/Capture", desktopURL: desktop).path, FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Capture").path)
     }
 
     func testShelfRecordCodableRoundTrip() throws {

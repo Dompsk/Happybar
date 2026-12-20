@@ -4,6 +4,7 @@ struct AudioVisualizerView: View {
     let isPlaying: Bool
     var colorMode: VisualizerColorMode = .rainbow
     var barCount: Int = 4
+    @ObservedObject private var settings = SettingsManager.shared
 
     private let rainbowColors: [Color] = [
         Color(red: 1.0, green: 0.35, blue: 0.45),
@@ -42,9 +43,12 @@ struct AudioVisualizerView: View {
         case .rainbow:
             return rainbowColors[index % rainbowColors.count]
         case .accent:
-            return .accentColor
+            return settings.appTheme.isTerminal ? settings.appTheme.accentPrimary : .accentColor
+        case .theme:
+            let colors = settings.appTheme.accentBarColors
+            return colors[index % colors.count]
         case .white:
-            return .white.opacity(0.9)
+            return settings.appTheme.isTerminal ? settings.appTheme.textPrimary.opacity(0.9) : .white.opacity(0.9)
         }
     }
 }

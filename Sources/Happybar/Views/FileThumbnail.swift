@@ -19,7 +19,8 @@ final class ThumbnailCache {
     }
 
     func setImage(_ image: NSImage, forKey key: String) {
-        cache.setObject(image, forKey: key as NSString)
+        let cost = max(1, Int(image.size.width * image.size.height * 4))
+        cache.setObject(image, forKey: key as NSString, cost: cost)
     }
 
     nonisolated static func downsampleImage(at url: URL, maxPixelSize: CGFloat = 128) -> NSImage? {
@@ -46,38 +47,61 @@ final class ThumbnailCache {
 final class ThumbnailLoader: ObservableObject {
     @Published var image: NSImage?
     private var loadedKey: String?
+    private var requestID: UUID?
+    private var videoRequest: QLThumbnailGenerator.Request?
+    nonisolated(unsafe) private var loadTask: Task<Void, Never>?
 
     private static let videoExtensions: Set<String> = ["mov", "mp4", "m4v", "avi", "mkv", "webm"]
+
+    deinit {
+        loadTask?.cancel()
+    }
+
+    func cancel() {
+        requestID = nil
+        if let videoRequest { QLThumbnailGenerator.shared.cancel(videoRequest) }
+        videoRequest = nil
+        loadTask?.cancel()
+        loadTask = nil
+    }
 
     func load(item: DownloadItem) {
         let key = "\(item.url.path)|\(item.modifiedDate.timeIntervalSince1970)|\(item.size)"
         if loadedKey == key, image != nil { return }
-        loadedKey = key
+        cancel()
+        let id = UUID()
+        requestID = id
+        loadedKey = nil
+        image = nil
 
         if let cached = ThumbnailCache.shared.image(forKey: key) {
+            loadedKey = key
             self.image = cached
             return
         }
 
         if item.isImage {
             let url = item.url
-            Task.detached(priority: .userInitiated) {
+            loadTask = Task.detached(priority: .userInitiated) { [weak self] in
                 let delays: [UInt64] = [0, 350, 700, 1200]
                 var thumb: NSImage? = nil
                 for delayMs in delays {
+                    if Task.isCancelled { return }
                     if delayMs > 0 {
                         try? await Task.sleep(for: .milliseconds(delayMs))
+                        if Task.isCancelled { return }
                     }
                     thumb = ThumbnailCache.downsampleImage(at: url, maxPixelSize: 128)
                     if thumb != nil { break }
                 }
-                await MainActor.run {
+                if Task.isCancelled { return }
+                await MainActor.run { [weak self] in
+                    guard let self, self.requestID == id else { return }
                     if let thumb {
+                        self.loadedKey = key
                         ThumbnailCache.shared.setImage(thumb, forKey: key)
                     }
-                    if self.loadedKey == key {
-                        self.image = thumb
-                    }
+                    self.image = thumb
                 }
             }
         } else if Self.videoExtensions.contains(item.url.pathExtension.lowercased()) {
@@ -90,12 +114,15 @@ final class ThumbnailLoader: ObservableObject {
                 scale: 2,
                 representationTypes: [.thumbnail, .lowQualityThumbnail]
             )
+            videoRequest = request
             QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { [weak self] thumbnail, _ in
                 // QLThumbnailRepresentation is not Sendable: extract image data
                 // here (on the callback queue) and only send Data to the main actor.
                 let imageData = thumbnail?.nsImage.tiffRepresentation
                 Task { @MainActor [weak self] in
-                    guard let self, self.loadedKey == key else { return }
+                    guard let self, self.requestID == id else { return }
+                    self.videoRequest = nil
+                    self.loadedKey = key
                     if let imageData, let image = NSImage(data: imageData) {
                         ThumbnailCache.shared.setImage(image, forKey: key)
                         self.image = image
@@ -111,6 +138,7 @@ final class ThumbnailLoader: ObservableObject {
             let icon = NSWorkspace.shared.icon(forFile: item.url.path)
             icon.size = NSSize(width: 64, height: 64)
             ThumbnailCache.shared.setImage(icon, forKey: key)
+            loadedKey = key
             self.image = icon
         }
     }
@@ -153,5 +181,6 @@ struct FileThumbnail: View {
         }
         .onAppear { loader.load(item: item) }
         .onChange(of: item) { _, newItem in loader.load(item: newItem) }
+        .onDisappear { loader.cancel() }
     }
 }

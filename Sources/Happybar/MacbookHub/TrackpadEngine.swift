@@ -137,6 +137,13 @@ public struct TrackpadEngine {
         self.config = config
     }
 
+    public var isSliding: Bool {
+        switch state {
+        case .sliding, .lost: return true
+        case .idle, .candidate, .spent: return false
+        }
+    }
+
     public mutating func reset() {
         state = .idle
         pendingTap = nil

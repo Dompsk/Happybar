@@ -63,10 +63,14 @@ private final class DeviceCheckState: ObservableObject {
 @MainActor
 private final class AccessibilityStatusMonitor: ObservableObject {
     @Published var isTrusted: Bool = AXIsProcessTrusted()
-    private var timer: Timer?
+    nonisolated(unsafe) private var timer: Timer?
 
     init() {
         startPollingIfNeeded()
+    }
+
+    deinit {
+        timer?.invalidate()
     }
 
     func refresh() {
@@ -94,7 +98,7 @@ private final class AccessibilityStatusMonitor: ObservableObject {
         timer = t
     }
 
-    private func stopPolling() {
+    func stopPolling() {
         timer?.invalidate()
         timer = nil
     }
@@ -107,14 +111,18 @@ struct SettingsView: View {
     @StateObject private var trackpad = TrackpadController.shared
     @StateObject private var axStatus = AccessibilityStatusMonitor()
 
+    private var theme: HappybarTheme { settings.appTheme }
+
     var body: some View {
         HStack(spacing: 0) {
             sidebar
-            Divider().background(Color.white.opacity(0.08))
+            Divider().background(theme.isTerminal ? theme.border : Color.white.opacity(0.08))
             detailPane
         }
-        .frame(width: 650, height: 450)
-        .background(Color(NSColor.windowBackgroundColor))
+        .frame(width: 650, height: 470)
+        .background(theme.isTerminal ? theme.canvas : Color(NSColor.windowBackgroundColor))
+        .onAppear { axStatus.refresh() }
+        .onDisappear { axStatus.stopPolling() }
     }
 
     // MARK: - Sidebar
@@ -138,11 +146,11 @@ struct SettingsView: View {
                 }
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Happybar")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(.primary)
-                    Text("Notch Utility")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.secondary)
+                        .font(theme.font(size: 14, weight: .bold))
+                        .foregroundStyle(theme.isTerminal ? theme.textPrimary : .primary)
+                    Text(theme.isTerminal ? theme.rawValue : "Notch Utility")
+                        .font(theme.font(size: 10.5))
+                        .foregroundStyle(theme.isTerminal ? theme.accentPrimary : .secondary)
                 }
             }
             .padding(.horizontal, 12)
@@ -151,28 +159,30 @@ struct SettingsView: View {
 
             ForEach(SettingsSection.allCases) { section in
                 let isSelected = nav.selected == section
+                let sectionTint = theme.isTerminal ? theme.accentPrimary : section.tint
                 Button {
                     nav.selected = section
                 } label: {
                     HStack(spacing: 10) {
                         ZStack {
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(section.tint.opacity(isSelected ? 1.0 : 0.2))
+                                .fill(sectionTint.opacity(isSelected ? 1.0 : 0.2))
                                 .frame(width: 24, height: 24)
                             Image(systemName: section.icon)
                                 .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundStyle(isSelected ? .white : section.tint)
+                                .foregroundStyle(isSelected ? (theme.isTerminal ? theme.canvas : .white) : sectionTint)
                         }
                         Text(section.rawValue)
-                            .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
-                            .foregroundStyle(isSelected ? .primary : .secondary)
+                            .font(theme.font(size: 13, weight: isSelected ? .semibold : .regular))
+                            .foregroundStyle(isSelected ? (theme.isTerminal ? theme.textPrimary : .primary) : (theme.isTerminal ? theme.textSecondary : .secondary))
+                            .lineLimit(1)
                         Spacer()
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 7)
                     .background(
                         RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(isSelected ? Color.white.opacity(0.1) : Color.clear)
+                            .fill(isSelected ? (theme.isTerminal ? theme.surfaceElevated : Color.white.opacity(0.1)) : Color.clear)
                     )
                     .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                 }
@@ -188,8 +198,8 @@ struct SettingsView: View {
                 .padding(.bottom, 14)
         }
         .padding(.horizontal, 10)
-        .frame(width: 185)
-        .background(Color.black.opacity(0.18))
+        .frame(width: 196)
+        .background(theme.isTerminal ? theme.surface : Color.black.opacity(0.18))
     }
 
     // MARK: - Detail Pane
@@ -262,6 +272,26 @@ struct SettingsView: View {
                     Text("Show five-hour quota").frame(maxWidth: .infinity, alignment: .leading)
                 }
                     .disabled(!settings.aiActivityEnabled)
+                Divider()
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Banner style")
+                            .font(.system(size: 13, weight: .medium))
+                        Text("Compact drops neatly below the notch; Slim stays inline with the menu bar.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Picker("Banner style", selection: $settings.aiBannerStyle) {
+                        ForEach(AIBannerStyle.allCases) { style in
+                            Text(style.rawValue).tag(style)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 140)
+                }
+                .disabled(!settings.aiActivityEnabled)
             }
 
             SettingsCard(title: "Agents") {
@@ -316,6 +346,114 @@ struct SettingsView: View {
                 )
             }
 
+            SettingsCard(title: "Theme") {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                    ForEach(HappybarTheme.allCases) { preset in
+                        ThemeSwatchButton(
+                            preset: preset,
+                            isSelected: settings.appTheme == preset
+                        ) {
+                            settings.performHaptic(.alignment)
+                            withAnimation(.easeInOut(duration: 0.22)) {
+                                settings.appTheme = preset
+                            }
+                        }
+                    }
+                }
+                if settings.appTheme.isTerminal {
+                    Divider().opacity(0.35)
+                    ToggleRow(
+                        title: "Subtle bottom accent border",
+                        subtitle: "Soft theme-tinted hairline along the bottom edge of the notch.",
+                        isOn: $settings.themeBorderGlow
+                    )
+                }
+            }
+
+            SettingsCard(title: "Apple Glass") {
+                HStack(alignment: .center, spacing: 12) {
+                    GlassPreviewBadge(
+                        theme: settings.appTheme,
+                        isEnabled: settings.notchGlassEnabled,
+                        clarity: settings.notchGlassOpacity,
+                        glassHeight: settings.notchGlassHeight,
+                        rimHighlight: settings.notchGlassRimHighlight
+                    )
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Translucent lower glass")
+                            .font(.system(size: 13, weight: .medium))
+                        Text("Seamless solid black at the top notch, fading into frosted Apple Glass below. Works with any theme.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Toggle("Translucent lower glass", isOn: $settings.notchGlassEnabled)
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                }
+
+                if settings.notchGlassEnabled {
+                    Divider().opacity(0.35)
+                    SliderRow(
+                        title: "Smoked glass tint",
+                        valueText: "\(Int((settings.notchGlassOpacity * 100).rounded()))%",
+                        value: $settings.notchGlassOpacity,
+                        range: 0.20...0.95,
+                        step: 0.05
+                    )
+                    Divider().opacity(0.35)
+                    SliderRow(
+                        title: "Glass height",
+                        valueText: "\(Int((settings.notchGlassHeight * 100).rounded()))%",
+                        value: $settings.notchGlassHeight,
+                        range: 0.25...0.85,
+                        step: 0.05
+                    )
+                    Divider().opacity(0.35)
+                    ToggleRow(
+                        title: "Specular glass rim",
+                        subtitle: "Soft light reflection along the lower curved glass edge.",
+                        isOn: $settings.notchGlassRimHighlight
+                    )
+                    Divider().opacity(0.35)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Apply glass on tabs")
+                            .font(.system(size: 12.5, weight: .medium))
+                        HStack(spacing: 6) {
+                            ForEach(AppTab.allCases) { tab in
+                                let active = settings.isGlassEnabled(for: tab)
+                                Button {
+                                    settings.performHaptic(.alignment)
+                                    settings.setGlassEnabled(!active, for: tab)
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: tab.icon)
+                                            .font(.system(size: 10.5))
+                                        Text(tab.rawValue)
+                                            .font(theme.font(size: 10.5, weight: active ? .semibold : .regular))
+                                            .lineLimit(1)
+                                    }
+                                    .foregroundStyle(active ? (theme.isTerminal ? theme.accentPrimary : .white) : .secondary)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 5)
+                                    .background(
+                                        Capsule().fill(active ? theme.accentPrimary.opacity(0.22) : Color.white.opacity(0.05))
+                                    )
+                                    .overlay(
+                                        Capsule().stroke(
+                                            active ? theme.accentPrimary.opacity(0.65) : Color.white.opacity(0.10),
+                                            lineWidth: 0.8
+                                        )
+                                    )
+                                    .contentShape(Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+            }
+
             SettingsCard(title: "Display Mode") {
                 Picker("Display mode", selection: $settings.notchUIMode) {
                     ForEach(NotchUIMode.allCases) { mode in
@@ -335,6 +473,25 @@ struct SettingsView: View {
                     subtitle: "Subtle trackpad tap when opening or pressing controls",
                     isOn: $settings.enableHaptics
                 )
+                Divider().opacity(0.35)
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Boot splash animation")
+                            .font(.system(size: 13, weight: .medium))
+                        Text("Show the terminal boot card effect when Happybar launches.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Replay") {
+                        BootSplashWindowController.shared.show()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    Toggle("Boot splash animation", isOn: $settings.showBootSplash)
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                }
                 Divider().opacity(0.35)
                 ToggleRow(
                     title: "Show Battery in header",
@@ -751,6 +908,7 @@ struct SettingsView: View {
         settings.animateAIMascots = true
         settings.showAIQuota = true
         settings.hiddenAIProviders = ""
+        settings.aiBannerStyle = .compact
         settings.openOnHover = true
         settings.hoverOpenDelay = 0.12
         settings.hoverCloseDelay = 0.45
@@ -762,6 +920,13 @@ struct SettingsView: View {
         settings.showSneakPeek = true
         settings.showAlbumArtGlow = true
         settings.visualizerColorMode = .rainbow
+        settings.appTheme = .pureBlack
+        settings.themeBorderGlow = true
+        settings.notchGlassEnabled = false
+        settings.notchGlassOpacity = 0.70
+        settings.notchGlassHeight = 0.55
+        settings.notchGlassRimHighlight = true
+        settings.notchGlassDisabledTabs = ""
         settings.enableGlobalShortcut = true
         settings.performHaptic(.generic)
     }
@@ -779,14 +944,16 @@ struct SettingsView: View {
             SettingsManager.shared.unregisterLaunchAtLogin()
 
             let targetPath = Bundle.main.bundleURL.path
+            let logPath = FileManager.default.temporaryDirectory
+                .appendingPathComponent("happybar_uninstall_\(UUID().uuidString).log").path
             let script = """
             sleep 1
-            LOG=/tmp/happybar_uninstall.log
-            TARGET="\(targetPath)"
-            echo "uninstall started: $TARGET" > $LOG
-            rm -rf "$TARGET" 2>>$LOG
+            TARGET="$1"
+            LOG="$2"
+            echo "uninstall started: $TARGET" > "$LOG"
+            rm -rf "$TARGET" 2>>"$LOG"
             if [ -e "$TARGET" ]; then
-              echo "FAILED to remove $TARGET" >> $LOG
+              echo "FAILED to remove $TARGET" >> "$LOG"
               /usr/bin/osascript -e 'display dialog "Happybar could not be removed automatically (permission denied). Please remove it manually from Finder." buttons {"OK"} default button "OK"' >/dev/null 2>&1
               exit 1
             fi
@@ -796,11 +963,11 @@ struct SettingsView: View {
                    "$HOME/Library/Saved Application State/com.dompsk.happybar.savedState" \\
                    "$HOME/Library/Preferences/com.dompsk.happybar.plist" \\
                    "$HOME/Library/Containers/com.dompsk.happybar"
-            echo "done" >> $LOG
+            echo "done" >> "$LOG"
             """
             let task = Process()
             task.executableURL = URL(fileURLWithPath: "/bin/zsh")
-            task.arguments = ["-c", script]
+            task.arguments = ["-c", script, "--", targetPath, logPath]
             try? task.run()
             NSApp.terminate(nil)
         }
@@ -812,12 +979,14 @@ struct SettingsView: View {
 private struct SettingsCard<Content: View>: View {
     let title: String
     @ViewBuilder let content: () -> Content
+    @ObservedObject private var settings = SettingsManager.shared
 
     var body: some View {
+        let theme = settings.appTheme
         VStack(alignment: .leading, spacing: 8) {
             Text(title.uppercased())
-                .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .font(theme.font(size: 10.5, weight: .semibold))
+                .foregroundStyle(theme.isTerminal ? theme.textSecondary : .secondary)
                 .padding(.leading, 4)
 
             VStack(alignment: .leading, spacing: 10) {
@@ -827,13 +996,82 @@ private struct SettingsCard<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color.white.opacity(0.05))
+                    .fill(theme.isTerminal ? theme.surface : Color.white.opacity(0.05))
                     .overlay(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .stroke(Color.white.opacity(0.08), lineWidth: 0.8)
+                            .stroke(theme.isTerminal ? theme.border : Color.white.opacity(0.08), lineWidth: 0.8)
                     )
             )
         }
+    }
+}
+
+private struct ThemeSwatchButton: View {
+    let preset: HappybarTheme
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                // Mini preview card showing seamless black-top gradient + 4-color accent bar
+                VStack(spacing: 4) {
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(preset.notchBackground)
+                        .frame(width: 34, height: 22)
+                        .overlay(
+                            VStack(spacing: 2.5) {
+                                ThemeAccentBar(theme: preset, height: 2)
+                                    .padding(.horizontal, 4)
+                                HStack(spacing: 2) {
+                                    Circle().fill(preset.accentPrimary).frame(width: 4, height: 4)
+                                    RoundedRectangle(cornerRadius: 1)
+                                        .fill(preset.textSecondary.opacity(0.65))
+                                        .frame(width: 14, height: 2.5)
+                                }
+                            }
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .stroke(preset.isTerminal ? preset.borderStrong : Color.white.opacity(0.2), lineWidth: 0.8)
+                        )
+                }
+
+                VStack(alignment: .leading, spacing: 1.5) {
+                    Text(preset.rawValue)
+                        .font(preset.font(size: 12, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Text(preset.subtitle)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 2)
+
+                if isSelected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 13))
+                        .foregroundStyle(preset.accentPrimary)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(isSelected ? preset.accentPrimary.opacity(0.14) : Color.white.opacity(0.04))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .stroke(
+                                isSelected ? preset.accentPrimary.opacity(0.75) : Color.white.opacity(0.08),
+                                lineWidth: isSelected ? 1.2 : 0.8
+                            )
+                    )
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -908,5 +1146,93 @@ private struct ShortcutRow: View {
                 }
             }
         }
+    }
+}
+
+private struct GlassPreviewBadge: View {
+    let theme: HappybarTheme
+    let isEnabled: Bool
+    let clarity: Double
+    let glassHeight: Double
+    let rimHighlight: Bool
+
+    var body: some View {
+        let lowerTintOpacity = isEnabled ? max(0.05, 0.74 - clarity * 0.74) : 1.0
+        let solidTopEnd = isEnabled ? max(0.08, 1.0 - glassHeight - 0.14) : 1.0
+        let glassStart = isEnabled ? min(0.98, max(solidTopEnd + 0.18, 1.0 - glassHeight + 0.08)) : 1.0
+        ZStack(alignment: .top) {
+            // Simulated desktop wallpaper orbs behind the mini notch so glass translucency is visible
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [
+                            theme.accentPrimary.opacity(0.65),
+                            theme.accentQuaternary.opacity(0.55),
+                            theme.accentSecondary.opacity(0.55),
+                        ],
+                        startPoint: .bottomLeading,
+                        endPoint: .topTrailing
+                    )
+                )
+
+            // Mini notch silhouette: solid black top fading into frosted glass at `glassHeight`
+            UnevenRoundedRectangle(
+                topLeadingRadius: 2,
+                bottomLeadingRadius: 9,
+                bottomTrailingRadius: 9,
+                topTrailingRadius: 2,
+                style: .continuous
+            )
+            .fill(.ultraThinMaterial)
+            .overlay(
+                UnevenRoundedRectangle(
+                    topLeadingRadius: 2,
+                    bottomLeadingRadius: 9,
+                    bottomTrailingRadius: 9,
+                    topTrailingRadius: 2,
+                    style: .continuous
+                )
+                .fill(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .black, location: 0.0),
+                            .init(color: .black, location: solidTopEnd),
+                            .init(color: theme.canvas.opacity(lowerTintOpacity), location: glassStart),
+                            .init(color: theme.canvas.opacity(lowerTintOpacity), location: 1.0),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+            )
+            .overlay(
+                UnevenRoundedRectangle(
+                    topLeadingRadius: 2,
+                    bottomLeadingRadius: 9,
+                    bottomTrailingRadius: 9,
+                    topTrailingRadius: 2,
+                    style: .continuous
+                )
+                .stroke(
+                    LinearGradient(
+                        colors: [
+                            .clear,
+                            (isEnabled && rimHighlight) ? Color.white.opacity(0.38) : Color.white.opacity(0.10),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 0.8
+                )
+            )
+            .padding(.horizontal, 5)
+            .padding(.bottom, 5)
+        }
+        .frame(width: 46, height: 32)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(Color.white.opacity(0.12), lineWidth: 0.8)
+        )
     }
 }

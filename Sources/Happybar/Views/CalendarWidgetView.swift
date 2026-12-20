@@ -2,6 +2,9 @@ import SwiftUI
 
 struct CalendarWidgetView: View {
     @StateObject private var calManager = CalendarManager.shared
+    @ObservedObject private var settings = SettingsManager.shared
+
+    private var theme: HappybarTheme { settings.appTheme }
 
     private final class CreatorVisibility: ObservableObject {
         @Published var show = false
@@ -22,8 +25,8 @@ struct CalendarWidgetView: View {
             // Month & Year header + Today button
             HStack(alignment: .firstTextBaseline) {
                 Text(monthYearString(for: calManager.selectedDate))
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .font(theme.font(size: 12.5, weight: .semibold))
+                    .foregroundStyle(theme.textPrimary)
                     .onTapGesture {
                         if calManager.isAuthorized { creator.show = true }
                     }
@@ -33,8 +36,8 @@ struct CalendarWidgetView: View {
                         calManager.selectDate(Date())
                     }
                     .buttonStyle(NotchPressButtonStyle())
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.blue)
+                    .font(theme.font(size: 10, weight: .medium))
+                    .foregroundStyle(theme.accentPrimary)
                 }
                 if calManager.isAuthorized {
                     Button {
@@ -42,7 +45,7 @@ struct CalendarWidgetView: View {
                     } label: {
                         Image(systemName: "plus.circle")
                             .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(.blue)
+                            .foregroundStyle(theme.accentPrimary)
                     }
                     .buttonStyle(NotchPressButtonStyle())
                     .popover(isPresented: $creator.show, arrowEdge: .top) {
@@ -63,16 +66,16 @@ struct CalendarWidgetView: View {
                         } label: {
                             VStack(spacing: 2) {
                                 Text(weekdayShort(for: day))
-                                    .font(.system(size: 8.5, weight: .medium))
-                                    .foregroundStyle(isSelected ? .white : .white.opacity(0.45))
+                                    .font(theme.font(size: 8.5, weight: .medium))
+                                    .foregroundStyle(isSelected ? (theme.isTerminal ? theme.canvas : .white) : theme.textMuted)
                                 Text("\(calendar.component(.day, from: day))")
-                                    .font(.system(size: 12, weight: isSelected || isToday ? .bold : .medium, design: .rounded))
-                                    .foregroundStyle(isSelected ? .white : (isToday ? .blue : .white.opacity(0.85)))
+                                    .font(theme.font(size: 12, weight: isSelected || isToday ? .bold : .medium))
+                                    .foregroundStyle(isSelected ? (theme.isTerminal ? theme.canvas : .white) : (isToday ? theme.accentPrimary : theme.textPrimary.opacity(0.88)))
                             }
                             .frame(width: 28, height: 36)
                             .background(
                                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(isSelected ? Color.blue : Color.clear)
+                                    .fill(isSelected ? theme.accentPrimary : Color.clear)
                             )
                             .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                         }
@@ -86,20 +89,20 @@ struct CalendarWidgetView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "calendar.badge.plus")
                         .font(.system(size: 12))
-                        .foregroundStyle(.blue)
+                        .foregroundStyle(theme.accentPrimary)
                     Text("Connect Calendar")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.8))
+                        .font(theme.font(size: 10.5, weight: .medium))
+                        .foregroundStyle(theme.textPrimary.opacity(0.85))
                     Spacer()
                     Button("Allow") {
                         calManager.requestAccess()
                     }
                     .buttonStyle(NotchPressButtonStyle())
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .font(theme.font(size: 10, weight: .semibold))
+                    .foregroundStyle(theme.isTerminal ? theme.canvas : .white)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background(Capsule().fill(Color.blue))
+                    .background(Capsule().fill(theme.accentPrimary))
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 6)
@@ -150,21 +153,33 @@ struct CalendarWidgetView: View {
         }
     }
 
-    private func monthYearString(for date: Date) -> String {
+    private static let monthYearFormatter: DateFormatter = {
         let df = DateFormatter()
         df.dateFormat = "MMM yyyy"
-        return df.string(from: date)
+        return df
+    }()
+
+    private static let weekdayFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.dateFormat = "EEE"
+        return df
+    }()
+
+    private static let timeFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.dateFormat = "HH:mm"
+        return df
+    }()
+
+    private func monthYearString(for date: Date) -> String {
+        Self.monthYearFormatter.string(from: date)
     }
 
     private func weekdayShort(for date: Date) -> String {
-        let df = DateFormatter()
-        df.dateFormat = "EEE"
-        return df.string(from: date)
+        Self.weekdayFormatter.string(from: date)
     }
 
     private func timeString(for date: Date) -> String {
-        let df = DateFormatter()
-        df.dateFormat = "HH:mm"
-        return df.string(from: date)
+        Self.timeFormatter.string(from: date)
     }
 }

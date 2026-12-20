@@ -53,7 +53,8 @@ public enum WindowSnapper {
         let systemWide = AXUIElementCreateSystemWide()
         var focusedRef: CFTypeRef?
         guard AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success,
-              let focusedRef else {
+              let focusedRef,
+              CFGetTypeID(focusedRef) == AXUIElementGetTypeID() else {
             return nil
         }
         var element = focusedRef as! AXUIElement
@@ -63,7 +64,8 @@ public enum WindowSnapper {
             }
             var parentRef: CFTypeRef?
             guard AXUIElementCopyAttributeValue(element, kAXParentAttribute as CFString, &parentRef) == .success,
-                  let parentRef else {
+                  let parentRef,
+                  CFGetTypeID(parentRef) == AXUIElementGetTypeID() else {
                 return nil
             }
             element = parentRef as! AXUIElement

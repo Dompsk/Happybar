@@ -19,7 +19,7 @@ final class BatteryMonitor: ObservableObject {
     private init() {
         update()
         installPowerSourceObserver()
-        let t = Timer.scheduledTimer(withTimeInterval: 30.0, repeats: true) { [weak self] _ in
+        let t = Timer.scheduledTimer(withTimeInterval: 60.0, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.update()
             }
@@ -43,7 +43,7 @@ final class BatteryMonitor: ObservableObject {
     func update() {
         guard let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
               let sources = IOPSCopyPowerSourcesList(snapshot)?.takeRetainedValue() as? [CFTypeRef] else {
-            hasBattery = false
+            if hasBattery { hasBattery = false }
             return
         }
 
@@ -52,19 +52,21 @@ final class BatteryMonitor: ObservableObject {
                 continue
             }
             if let type = desc[kIOPSTypeKey] as? String, type == kIOPSInternalBatteryType {
-                hasBattery = true
+                if !hasBattery { hasBattery = true }
                 if let current = desc[kIOPSCurrentCapacityKey] as? Int,
                    let maxCap = desc[kIOPSMaxCapacityKey] as? Int, maxCap > 0 {
-                    percentage = Int((Double(current) / Double(maxCap)) * 100.0)
+                    let clamped = max(0, min(100, Int((Double(current) / Double(maxCap)) * 100.0)))
+                    if percentage != clamped { percentage = clamped }
                 }
                 if let state = desc[kIOPSPowerSourceStateKey] as? String {
-                    isCharging = (state == kIOPSACPowerValue) || ((desc[kIOPSIsChargingKey] as? Bool) ?? false)
+                    let charging = (state == kIOPSACPowerValue) || ((desc[kIOPSIsChargingKey] as? Bool) ?? false)
+                    if isCharging != charging { isCharging = charging }
                 }
                 checkLowBatteryAlert()
                 return
             }
         }
-        hasBattery = false
+        if hasBattery { hasBattery = false }
     }
 
     private func checkLowBatteryAlert() {
@@ -98,7 +100,8 @@ final class BatteryMonitor: ObservableObject {
     func previewLowBatteryAlert() {
         AppState.shared.close(force: true, haptic: false)
         let previewPct = hasBattery ? min(percentage, SettingsManager.shared.lowBatteryThreshold) : SettingsManager.shared.lowBatteryThreshold
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(200))
             AppState.shared.triggerLowBatteryBanner(percentage: previewPct)
         }
     }

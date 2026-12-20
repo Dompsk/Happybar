@@ -54,17 +54,72 @@ func codexWindow(transcriptPath: String?, sessionID: String) -> Object? {
     return newest.flatMap { codexTail($0.path) }
 }
 
-func opencodeRows(_ db: String, _ query: String) -> [[String]]? {
+final class SQLiteRunBox: @unchecked Sendable {
+    let process: Process
+    let readHandle: FileHandle
+    private let lock = NSLock()
+    private var output: Data?
+
+    init(process: Process, readHandle: FileHandle) {
+        self.process = process
+        self.readHandle = readHandle
+    }
+
+    func setOutput(_ data: Data?) {
+        lock.lock()
+        output = data
+        lock.unlock()
+    }
+
+    var value: Data? {
+        lock.lock()
+        defer { lock.unlock() }
+        return output
+    }
+}
+
+/// Runs `/usr/bin/sqlite3` with stdin/stderr detached and a hard wall-clock
+/// timeout so a locked DB or stalled pipe can never hang an AI hook.
+func runSQLite(arguments: [String], timeoutSeconds: Double = 2.0) -> Data? {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
-    process.arguments = ["-separator", "\t", "file:\(db)?mode=ro", query]
+    process.arguments = arguments
     let pipe = Pipe()
+    process.standardInput = FileHandle.nullDevice
     process.standardOutput = pipe
     process.standardError = FileHandle.nullDevice
     do { try process.run() } catch { return nil }
-    let out = pipe.fileHandleForReading.readDataToEndOfFile()
-    process.waitUntilExit()
-    guard process.terminationStatus == 0, var text = String(data: out, encoding: .utf8) else { return nil }
+    try? pipe.fileHandleForWriting.close()
+
+    let box = SQLiteRunBox(process: process, readHandle: pipe.fileHandleForReading)
+    let done = DispatchSemaphore(value: 0)
+    DispatchQueue.global(qos: .userInitiated).async {
+        let data = box.readHandle.readDataToEndOfFile()
+        try? box.readHandle.close()
+        box.process.waitUntilExit()
+        if box.process.terminationStatus == 0 {
+            box.setOutput(data)
+        }
+        done.signal()
+    }
+
+    if done.wait(timeout: .now() + timeoutSeconds) == .timedOut {
+        let pid = process.processIdentifier
+        if process.isRunning {
+            process.terminate()
+            usleep(50_000)
+            if process.isRunning && pid > 0 {
+                kill(pid, SIGKILL)
+            }
+        }
+        return nil
+    }
+    return box.value
+}
+
+func opencodeRows(_ db: String, _ query: String) -> [[String]]? {
+    guard let out = runSQLite(arguments: ["-cmd", ".timeout 500", "-separator", "\t", "file:\(db)?mode=ro", query]),
+          var text = String(data: out, encoding: .utf8) else { return nil }
     if text.hasSuffix("\n") { text.removeLast() }
     if text.isEmpty { return [] }
     return text.components(separatedBy: "\n").map { $0.components(separatedBy: "\t") }
@@ -95,7 +150,7 @@ func opencodeAllUsage(sessionID: String) -> (currentModel: String?, currentToken
         ?? NSHomeDirectory() + "/.local/share"
     let db = dataHome + "/opencode/opencode.db"
     guard FileManager.default.fileExists(atPath: db) else { return nil }
-    let sid = sessionID.replacingOccurrences(of: "'", with: "''")
+    let sid = sessionID.replacingOccurrences(of: "\0", with: "").replacingOccurrences(of: "'", with: "''")
     let cutoff = Int64((Date().timeIntervalSince1970 - 18_000) * 1000)
     guard let current = opencodeRows(db, "SELECT json_extract(data,'$.model.id') FROM session_message WHERE type='assistant' AND session_id='\(sid)' ORDER BY time_created DESC LIMIT 1;"),
           let sums = opencodeRows(db, "SELECT json_extract(data,'$.model.id') AS m, COALESCE(SUM(json_extract(data,'$.tokens.input')),0), COALESCE(SUM(json_extract(data,'$.tokens.output')),0), COALESCE(SUM(json_extract(data,'$.tokens.cache.read')),0), COALESCE(SUM(json_extract(data,'$.tokens.reasoning')),0), COUNT(*) FROM session_message WHERE type='assistant' AND time_created >= \(cutoff) AND m IS NOT NULL GROUP BY m ORDER BY COALESCE(SUM(json_extract(data,'$.tokens.input')),0) + COALESCE(SUM(json_extract(data,'$.tokens.output')),0) DESC;")
@@ -558,20 +613,13 @@ func agySanitiseModelName(_ raw: String) -> String {
 func agyChatTitle(conversationId: String) -> String? {
     let db = NSHomeDirectory() + "/.gemini/antigravity/conversation_summaries.db"
     guard FileManager.default.fileExists(atPath: db) else { return nil }
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
-    let escaped = conversationId.replacingOccurrences(of: "'", with: "''")
+    let escaped = conversationId.replacingOccurrences(of: "\0", with: "").replacingOccurrences(of: "'", with: "''")
     // immutable=1 is required: while Antigravity holds the WAL, a plain
     // mode=ro open fails with SQLITE_CANTOPEN, so titles would always be nil.
-    process.arguments = ["-separator", "\t", "file:\(db)?mode=ro&immutable=1",
-        "SELECT title FROM conversation_summaries WHERE conversation_id='\(escaped)' LIMIT 1;"]
-    let pipe = Pipe()
-    process.standardOutput = pipe
-    process.standardError = FileHandle.nullDevice
-    do { try process.run() } catch { return nil }
-    let out = pipe.fileHandleForReading.readDataToEndOfFile()
-    process.waitUntilExit()
-    guard process.terminationStatus == 0,
+    guard let out = runSQLite(arguments: [
+        "-separator", "\t", "file:\(db)?mode=ro&immutable=1",
+        "SELECT title FROM conversation_summaries WHERE conversation_id='\(escaped)' LIMIT 1;"
+    ]),
           var text = String(data: out, encoding: .utf8) else { return nil }
     if text.hasSuffix("\n") { text.removeLast() }
     text = text.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\r", with: " ")

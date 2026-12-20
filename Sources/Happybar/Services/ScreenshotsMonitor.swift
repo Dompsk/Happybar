@@ -14,7 +14,6 @@ final class ScreenshotsMonitor: ObservableObject {
     @Published var recentRecordings: [DownloadItem] = []
     @Published var lastError: String? = nil
 
-    private var folderDescriptor: Int32 = -1
     private var watcherSource: DispatchSourceFileSystemObject?
     private var watchedFolderURL: URL?
     private var debounceTask: Task<Void, Never>?
@@ -35,7 +34,7 @@ final class ScreenshotsMonitor: ObservableObject {
         diagLog.debug("ScreenshotsMonitor init folder=\(Self.folderURL.path, privacy: .public)")
         refresh()
         startWatching()
-        let timer = Timer.scheduledTimer(withTimeInterval: 30.0, repeats: true) { [weak self] _ in
+        let timer = Timer.scheduledTimer(withTimeInterval: 90.0, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in self?.refresh() }
         }
         timer.tolerance = 5.0
@@ -46,8 +45,8 @@ final class ScreenshotsMonitor: ObservableObject {
     /// Safe to call repeatedly: returns early if already watching that folder,
     /// otherwise cancels the old source (its cancel handler closes the old fd)
     /// and attaches to the new folder.
-    private func startWatching() {
-        let folder = Self.folderURL
+    private func startWatching(folder: URL? = nil) {
+        let folder = folder ?? Self.folderURL
         if folder == watchedFolderURL, watcherSource != nil { return }
 
         watcherSource?.cancel()
@@ -59,7 +58,6 @@ final class ScreenshotsMonitor: ObservableObject {
             diagLog.debug("ScreenshotsMonitor watcher open FAILED folder=\(folder.path, privacy: .public)")
             return
         }
-        folderDescriptor = fd
 
         let source = DispatchSource.makeFileSystemObjectSource(
             fileDescriptor: fd,
@@ -98,10 +96,10 @@ final class ScreenshotsMonitor: ObservableObject {
         // while the app is running, move the watcher to the new folder.
         // (The 30s fallback timer guarantees this runs within 30s even if
         // no event fires in the old folder.)
-        if Self.folderURL != watchedFolderURL {
-            startWatching()
-        }
         let folder = Self.folderURL
+        if folder != watchedFolderURL || watcherSource == nil {
+            startWatching(folder: folder)
+        }
         refreshGeneration &+= 1
         let generation = refreshGeneration
         Task.detached(priority: .utility) {

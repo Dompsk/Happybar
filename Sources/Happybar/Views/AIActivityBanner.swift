@@ -140,7 +140,8 @@ final class AIActivityMonitor: ObservableObject {
 
     func receive(_ info: [AnyHashable: Any]?) {
         guard let info, let raw = info["provider"] as? String, let provider = AIProvider(rawValue: raw),
-              allows(provider), let session = info["session"] as? String, let phase = info["phase"] as? String else { return }
+              allows(provider), let rawSession = info["session"] as? String, let phase = info["phase"] as? String else { return }
+        let session = String(rawSession.prefix(120))
         if provider == .opencode {
             if let tokens = info["tokens5h"] as? Int {
                 tokens5h = Int64(tokens)
@@ -149,7 +150,7 @@ final class AIActivityMonitor: ObservableObject {
             } else {
                 tokens5h = nil
             }
-            modelName = (info["modelName"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            modelName = (info["modelName"] as? String).flatMap { $0.isEmpty ? nil : String($0.prefix(120)) }
             models5h = parseModels(info["models5h"] as? String)
             let go = GoUsage(rolling: parseGoMeter(info["go5h"]), weekly: parseGoMeter(info["goWeekly"]),
                              monthly: parseGoMeter(info["goMonthly"]))
@@ -157,8 +158,8 @@ final class AIActivityMonitor: ObservableObject {
         }
         if provider == .antigravity {
             agyWeekly = parseAgyWeekly(info["agyWeekly"])
-            modelName = (info["modelName"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            chatTitle = (info["chatTitle"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            modelName = (info["modelName"] as? String).flatMap { $0.isEmpty ? nil : String($0.prefix(120)) }
+            chatTitle = (info["chatTitle"] as? String).flatMap { $0.isEmpty ? nil : String($0.prefix(120)) }
         }
         let now = Date().timeIntervalSince1970
         if let percent = info["used"] as? Double, (0...100).contains(percent),
@@ -235,16 +236,29 @@ struct AIActivityBanner: View {
     var onQuotaHover: (Bool) -> Void = { _ in }
     @ObservedObject private var settings = SettingsManager.shared
     @ObservedObject private var monitor = AIActivityMonitor.shared
+    @ObservedObject private var metrics = NotchMetrics.shared
 
     var body: some View {
-        HStack(spacing: 10) {
-            ActivityMascot(activity: activity, animate: settings.animateAIMascots)
+        let theme = settings.appTheme
+        if settings.aiBannerStyle == .slim {
+            slimBody(theme: theme)
+        } else {
+            compactBody(theme: theme)
+        }
+    }
+
+    private func compactBody(theme: HappybarTheme) -> some View {
+        HStack(spacing: 8) {
+            ActivityMascot(activity: activity, animate: settings.animateAIMascots, size: CGSize(width: 26, height: 24))
                 .id(activity.provider.rawValue + "/" + activity.session)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
-                Text(activity.provider.name).font(.caption.bold())
-                Text(activity.provider == .antigravity ? (monitor.chatTitle ?? activity.title) : activity.title).font(.caption2)
-                    .foregroundStyle(activity.phase == "done" ? Color.green : Color.white.opacity(0.8))
+                Text(activity.provider.name)
+                    .font(theme.font(size: 11, weight: .bold))
+                    .foregroundStyle(theme.textPrimary)
+                Text(activity.provider == .antigravity ? (monitor.chatTitle ?? activity.title) : activity.title)
+                    .font(theme.font(size: 10))
+                    .foregroundStyle(activity.phase == "done" ? (theme.isTerminal ? theme.accentSecondary : Color.green) : theme.textSecondary)
                     .lineLimit(1).truncationMode(.tail)
             }
             Spacer(minLength: 4)
@@ -252,9 +266,75 @@ struct AIActivityBanner: View {
                 quotaColumn
             }
         }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 16)
+        .foregroundStyle(theme.textPrimary)
+        .padding(.horizontal, 14)
         .padding(.bottom, 6)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Short name used only in the narrow `Slim` menu-bar layout so long names like
+    /// "Antigravity" never collide with the physical MacBook camera notch.
+    private var slimProviderName: String {
+        switch activity.provider {
+        case .antigravity: return "AGY"
+        default: return activity.provider.name
+        }
+    }
+
+    /// Single-row inline layout symmetrically anchored around the auto-detected physical
+    /// MacBook camera notch so both sides hug the notch edges cleanly with zero occlusion.
+    private func slimBody(theme: HappybarTheme) -> some View {
+        let splitAroundHardwareNotch = metrics.hasNotch && settings.notchUIMode != .pill
+        let centerGap = splitAroundHardwareNotch ? (metrics.physicalNotchWidth + 12) : 12
+        let earWidth: CGFloat = 86
+
+        return HStack(spacing: 0) {
+            HStack(spacing: 5) {
+                ActivityMascot(activity: activity, animate: settings.animateAIMascots, size: CGSize(width: 20, height: 18))
+                    .id(activity.provider.rawValue + "/" + activity.session)
+                    .accessibilityHidden(true)
+                Text(slimProviderName)
+                    .font(theme.font(size: 10.5, weight: .semibold))
+                    .foregroundStyle(theme.textPrimary)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .frame(width: splitAroundHardwareNotch ? earWidth : nil, alignment: .trailing)
+            .padding(.leading, splitAroundHardwareNotch ? 10 : 12)
+
+            if splitAroundHardwareNotch {
+                Color.clear.frame(width: centerGap, height: 1)
+            } else {
+                Spacer(minLength: centerGap)
+            }
+
+            HStack(spacing: 5) {
+                if settings.showAIQuota, let remaining = percent.map({ 100 - $0 }) {
+                    Text("\(remaining)%")
+                        .font(theme.font(size: 10, weight: .semibold))
+                        .foregroundStyle(barColor(for: remaining))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .help(resetHelp)
+                        .onHover { onQuotaHover($0) }
+                        .onDisappear { onQuotaHover(false) }
+                } else {
+                    Circle()
+                        .fill(activity.phase == "done" ? (theme.isTerminal ? theme.accentSecondary : Color.green) : theme.accentPrimary)
+                        .frame(width: 6, height: 6)
+                    Text(activity.phase == "done" ? "เสร็จ" : (activity.phase == "tool" ? "กำลังทำ" : "กำลังคิด"))
+                        .font(theme.font(size: 10))
+                        .foregroundStyle(activity.phase == "done" ? (theme.isTerminal ? theme.accentSecondary : Color.green) : theme.textSecondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+            }
+            .frame(width: splitAroundHardwareNotch ? earWidth : nil, alignment: .leading)
+            .padding(.trailing, splitAroundHardwareNotch ? 10 : 12)
+        }
+        .frame(height: max(32, splitAroundHardwareNotch ? metrics.physicalNotchHeight : 32))
+        .foregroundStyle(theme.textPrimary)
         .accessibilityElement(children: .combine)
     }
 
@@ -303,8 +383,9 @@ struct AIActivityBanner: View {
     }
 
     private func barColor(for remaining: Int) -> Color {
-        if remaining >= 50 { return .green }
-        if remaining >= 20 { return .orange }
+        let theme = settings.appTheme
+        if remaining >= 50 { return theme.isTerminal ? theme.accentSecondary : .green }
+        if remaining >= 20 { return theme.isTerminal ? theme.accentTertiary : .orange }
         return .red
     }
 
@@ -399,6 +480,7 @@ struct AIActivityBanner: View {
 private struct ActivityMascot: View {
     let activity: AIActivity
     let animate: Bool
+    var size: CGSize = CGSize(width: 26, height: 24)
 
     var body: some View {
         AIMascotView(
@@ -406,6 +488,6 @@ private struct ActivityMascot: View {
             phase: AIMascotPhase(rawPhase: activity.phase),
             animate: animate
         )
-        .frame(width: 32, height: 30)
+        .frame(width: size.width, height: size.height)
     }
 }

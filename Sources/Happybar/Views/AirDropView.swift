@@ -11,35 +11,39 @@ final class AirDropHolder: ObservableObject {
 
 struct AirDropView: View {
     @StateObject private var h = AirDropHolder()
+    @ObservedObject private var settings = SettingsManager.shared
+
+    private var theme: HappybarTheme { settings.appTheme }
 
     var body: some View {
         VStack(spacing: 12) {
             ZStack {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(Color.clear)
+                    .fill(theme.isTerminal ? theme.surface.opacity(0.6) : Color.clear)
                     .overlay(
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .stroke(h.isTargeted ? Color.accentColor : Color.white.opacity(0.12),
+                            .stroke(h.isTargeted ? theme.accentPrimary : (theme.isTerminal ? theme.borderStrong : Color.white.opacity(0.12)),
                                     style: StrokeStyle(lineWidth: 1.5, dash: [6]))
                     )
                 VStack(spacing: 8) {
                     Image(systemName: "airplayaudio")
                         .font(.system(size: 30))
-                        .foregroundStyle(h.isTargeted ? .accentColor : .white.opacity(0.45))
+                        .foregroundStyle(h.isTargeted ? theme.accentPrimary : theme.textMuted)
                     Text(h.droppedURLs.isEmpty ? "Drop files here to share" : "\(h.droppedURLs.count) file(s) ready")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.white)
+                        .font(theme.font(size: 12, weight: .medium))
+                        .foregroundStyle(theme.textPrimary)
                     if !h.droppedURLs.isEmpty {
                         HStack(spacing: 10) {
                             Button("Share / AirDrop") { share() }
                                 .buttonStyle(.borderedProminent)
+                                .tint(theme.accentPrimary)
                                 .controlSize(.small)
                                 .accessibilityLabel("Share or AirDrop files")
                             Button("Clear") { h.droppedURLs.removeAll() }
                                 .accessibilityLabel("Clear dropped files")
                                 .buttonStyle(.plain)
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(.white.opacity(0.6))
+                                .font(theme.font(size: 10.5))
+                                .foregroundStyle(theme.textSecondary)
                         }
                     }
                 }
