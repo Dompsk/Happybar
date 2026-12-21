@@ -38,6 +38,7 @@ final class ClipboardManager: ObservableObject {
 
     private var lastChangeCount: Int = NSPasteboard.general.changeCount
     private var timer: Timer?
+    private var settingsObserver: AnyCancellable?
     private var pendingImages: [UUID: Task<Void, Never>] = [:]
     private let maxEntries = 25
     private let maxImages = 6
@@ -48,9 +49,33 @@ final class ClipboardManager: ObservableObject {
 
     private init() {
         loadPinnedTexts()
-        if SettingsManager.shared.clipboardTrackingEnabled { captureCurrent() }
+        if SettingsManager.shared.clipboardTrackingEnabled {
+            captureCurrent()
+            startPolling()
+        }
+        settingsObserver = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+            .receive(on: RunLoop.main)
+            .map { _ in SettingsManager.shared.clipboardTrackingEnabled }
+            .prepend(SettingsManager.shared.clipboardTrackingEnabled)
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] enabled in self?.updatePolling(enabled: enabled) }
+    }
+
+    private func updatePolling(enabled: Bool) {
+        if enabled {
+            guard timer == nil else { return }
+            lastChangeCount = NSPasteboard.general.changeCount
+            startPolling()
+        } else {
+            timer?.invalidate()
+            timer = nil
+        }
+    }
+
+    private func startPolling() {
         let t = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
+            MainActor.assumeIsolated {
                 self?.checkPasteboard()
             }
         }
@@ -74,10 +99,10 @@ final class ClipboardManager: ObservableObject {
     }
 
     private func checkPasteboard() {
+        guard SettingsManager.shared.clipboardTrackingEnabled else { return }
         let count = NSPasteboard.general.changeCount
         guard count != lastChangeCount else { return }
         lastChangeCount = count
-        guard SettingsManager.shared.clipboardTrackingEnabled else { return }
         captureCurrent()
     }
 

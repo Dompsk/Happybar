@@ -10,12 +10,12 @@ final class NowPlayingController: ObservableObject {
 
     @Published var title: String = ""
     @Published var artist: String = ""
-    @Published var isPlaying: Bool = false
+    @Published private(set) var isPlaying: Bool = false
     @Published var artwork: NSImage?
     @Published var dominantColor: Color?
     @Published var hasTrack: Bool = false
-    @Published var duration: Double = 0
-    @Published var elapsedTime: Double = 0
+    @Published private(set) var duration: Double = 0
+    @Published private(set) var elapsedTime: Double = 0
     @Published var bundleIdentifier: String = ""
     @Published var sleepTimerRemainingSeconds: Int = 0
 
@@ -38,6 +38,12 @@ final class NowPlayingController: ObservableObject {
     private var pendingOutput = Data()
     private var flushTask: Task<Void, Never>?
     private var progressTimer: Timer?
+    private var isProgressVisible = false
+    private var elapsedAnchor: Double = 0
+    private var elapsedAnchorDate = Date()
+    private var playbackRate: Double = 1
+    private var pendingPlaybackRate: Double?
+    var isProgressTimerRunning: Bool { progressTimer != nil }
     private var lastTrackKey: String = ""
     private var wakeObserver: NSObjectProtocol?
     private var restartTask: Task<Void, Never>?
@@ -53,13 +59,14 @@ final class NowPlayingController: ObservableObject {
     private var pendingArtist: String = ""
     private var pendingPlaying: Bool = false
     private var pendingDuration: Double = 0
-    private var pendingElapsed: Double = 0
+    private var pendingElapsed: (seconds: Double, sampledAt: Date)?
     private var pendingBundleId: String = ""
     private var pendingArtworkData: String?
     private var lastArtworkData: String?
     private var applyTask: Task<Void, Never>?
 
-    private init() {
+    init(connectToSystem: Bool = true) {
+        guard connectToSystem else { return }
         startStreaming()
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification,
@@ -152,24 +159,55 @@ final class NowPlayingController: ObservableObject {
         Bundle.main.privateFrameworksPath?.appending("/MediaRemoteAdapter.framework")
     }
 
+    func currentElapsedTime(at now: Date = Date()) -> Double {
+        guard duration > 0 else { return 0 }
+        let delta = isPlaying ? max(0, now.timeIntervalSince(elapsedAnchorDate)) * playbackRate : 0
+        return max(0, min(elapsedAnchor + delta, duration))
+    }
+
+    func setProgressVisible(_ visible: Bool) {
+        guard !isShutdown, visible != isProgressVisible else { return }
+        isProgressVisible = visible
+        if visible { publishElapsedTime() }
+        updateProgressTimer()
+    }
+
+    func updatePlayback(playing: Bool, duration: Double, elapsed: Double,
+                        at date: Date = Date(), sampledAt: Date? = nil, rate: Double? = nil) {
+        if let rate, rate.isFinite, rate > 0 { playbackRate = rate }
+        elapsedAnchor = elapsed
+        elapsedAnchorDate = sampledAt ?? date
+        if self.duration != duration { self.duration = duration }
+        if isPlaying != playing { isPlaying = playing }
+        publishElapsedTime(at: date)
+        updateProgressTimer()
+    }
+
+    private func publishElapsedTime(at date: Date = Date()) {
+        let current = currentElapsedTime(at: date)
+        if elapsedTime != current { elapsedTime = current }
+    }
+
+    private var shouldTickProgress: Bool {
+        isPlaying && duration > 0 && isProgressVisible && !isShutdown
+    }
+
     private func updateProgressTimer() {
-        if isPlaying && duration > 0 {
-            if progressTimer == nil {
-                let timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-                    Task { @MainActor [weak self] in
-                        guard let self, self.isPlaying, self.duration > 0 else { return }
-                        if self.elapsedTime < self.duration {
-                            self.elapsedTime = min(self.elapsedTime + 1.0, self.duration)
-                        }
-                    }
-                }
-                timer.tolerance = 0.2
-                progressTimer = timer
-            }
-        } else {
+        guard shouldTickProgress else {
             progressTimer?.invalidate()
             progressTimer = nil
+            return
         }
+        guard progressTimer == nil else { return }
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.shouldTickProgress else { return }
+                self.publishElapsedTime()
+            }
+        }
+        timer.tolerance = 0.2
+        RunLoop.main.add(timer, forMode: .common)
+        progressTimer = timer
     }
 
     private func restartStreaming() {
@@ -212,7 +250,7 @@ final class NowPlayingController: ObservableObject {
         lastChunkAt = Date()
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
-        proc.arguments = [scriptURL.path, frameworkPath, "stream", "--no-diff", "--debounce=250"]
+        proc.arguments = [scriptURL.path, frameworkPath, "stream", "--micros", "--no-diff", "--debounce=250"]
         let p = Pipe()
         proc.standardOutput = p
         // Drain stderr continuously: an unread pipe fills (64KB) and then
@@ -316,8 +354,18 @@ final class NowPlayingController: ObservableObject {
         pendingArtist = payload["artist"] as? String ?? pendingArtist
         let rate = payload["playbackRate"] as? Double
         pendingPlaying = payload["playing"] as? Bool ?? ((rate ?? (isPlaying ? 1.0 : 0.0)) > 0)
-        pendingDuration = payload["duration"] as? Double ?? pendingDuration
-        pendingElapsed = payload["elapsedTime"] as? Double ?? pendingElapsed
+        pendingPlaybackRate = rate
+        if let micros = payload["durationMicros"] as? Double {
+            pendingDuration = micros / 1_000_000
+        }
+        if let micros = payload["elapsedTimeMicros"] as? Double {
+            let receivedAt = Date()
+            let sampleDate = (payload["timestampEpochMicros"] as? Double).flatMap { timestamp in
+                timestamp.isFinite && timestamp > 0
+                    ? Date(timeIntervalSince1970: timestamp / 1_000_000) : nil
+            } ?? receivedAt
+            pendingElapsed = (micros / 1_000_000, min(sampleDate, receivedAt))
+        }
         pendingBundleId = payload["bundleIdentifier"] as? String ?? pendingBundleId
         pendingArtworkData = payload["artworkData"] as? String
 
@@ -339,12 +387,13 @@ final class NowPlayingController: ObservableObject {
 
         title = pendingTitle
         artist = pendingArtist
-        isPlaying = pendingPlaying
-        duration = pendingDuration
-        elapsedTime = pendingElapsed
+        let now = Date()
+        let elapsed = pendingElapsed?.seconds ?? (trackChanged ? 0 : currentElapsedTime(at: now))
+        updatePlayback(playing: pendingPlaying, duration: pendingDuration, elapsed: elapsed,
+                       at: now, sampledAt: pendingElapsed?.sampledAt, rate: pendingPlaybackRate)
+        pendingElapsed = nil
         bundleIdentifier = pendingBundleId
         hasTrack = !(title.isEmpty && artist.isEmpty)
-        updateProgressTimer()
 
         if trackChanged {
             lastTrackKey = newTrackKey
@@ -398,22 +447,22 @@ final class NowPlayingController: ObservableObject {
 
     func togglePlay() {
         SettingsManager.shared.performHaptic(.generic)
-        isPlaying.toggle() // Optimistic update for snappy UI
-        updateProgressTimer()
+        let now = Date()
+        updatePlayback(playing: !isPlaying, duration: duration, elapsed: currentElapsedTime(at: now), at: now)
         sendCommand(2)
     }
 
     func play() {
         SettingsManager.shared.performHaptic(.generic)
-        isPlaying = true
-        updateProgressTimer()
+        let now = Date()
+        updatePlayback(playing: true, duration: duration, elapsed: currentElapsedTime(at: now), at: now)
         sendCommand(0)
     }
 
     func pause() {
         SettingsManager.shared.performHaptic(.generic)
-        isPlaying = false
-        updateProgressTimer()
+        let now = Date()
+        updatePlayback(playing: false, duration: duration, elapsed: currentElapsedTime(at: now), at: now)
         sendCommand(1)
     }
 
@@ -430,7 +479,7 @@ final class NowPlayingController: ObservableObject {
     func seek(to seconds: Double) {
         guard !isShutdown, duration > 0, let scriptURL, let frameworkPath else { return }
         let clamped = max(0, min(seconds, duration))
-        elapsedTime = clamped
+        updatePlayback(playing: isPlaying, duration: duration, elapsed: clamped)
         let scriptPath = scriptURL.path
         let posStr = String(format: "%.2f", clamped)
         DispatchQueue.global(qos: .userInitiated).async {
@@ -451,7 +500,7 @@ final class NowPlayingController: ObservableObject {
     func skip(by delta: Double) {
         guard duration > 0 else { return }
         SettingsManager.shared.performHaptic(.alignment)
-        seek(to: elapsedTime + delta)
+        seek(to: currentElapsedTime() + delta)
     }
 
     func openSourceApp() {

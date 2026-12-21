@@ -22,6 +22,10 @@ let package = Package(
             name: "HappybarCoreTests",
             dependencies: ["HappybarCore"],
             path: "Tests/HappybarCoreTests"
+        ),
+        .testTarget(
+            name: "HappybarTests",
+            dependencies: ["Happybar"]
         )
     ]
 )

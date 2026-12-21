@@ -99,6 +99,7 @@ final class SettingsManager: ObservableObject {
     }
 
     // Media & Live Activity (when not hovering)
+    @AppStorage("showNotchOSD") var showNotchOSD = true
     @AppStorage("showLiveActivity") var showLiveActivity: Bool = true
     @AppStorage("showSneakPeek") var showSneakPeek: Bool = true
     @AppStorage("showAlbumArtGlow") var showAlbumArtGlow: Bool = true
@@ -113,6 +114,7 @@ final class SettingsManager: ObservableObject {
     }
 
     // AI activity
+    @AppStorage("recordAIActivityHistory") var recordAIActivityHistory = true
     @AppStorage("aiActivityEnabled") var aiActivityEnabled = true
     @AppStorage("claudeDesktopActivityEnabled") var claudeDesktopActivityEnabled = true
     @AppStorage("animateAIMascots") var animateAIMascots = true

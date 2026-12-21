@@ -42,7 +42,7 @@ final class MiniPlayerManager: ObservableObject {
         // Capture timing/state up front so the Mini Player can start near the
         // current playback position without pausing the browser during detection.
         let preferredBundleId = NowPlayingController.shared.bundleIdentifier
-        let startElapsed = NowPlayingController.shared.elapsedTime
+        let startElapsed = NowPlayingController.shared.currentElapsedTime()
         let startTime = Date()
         let wasPlaying = NowPlayingController.shared.isPlaying
         let duration = NowPlayingController.shared.duration

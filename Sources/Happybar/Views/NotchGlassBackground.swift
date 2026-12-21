@@ -65,9 +65,16 @@ struct NotchGlassBackground: NSViewRepresentable {
 @available(macOS 26.0, *)
 final class LiquidGlassContainerView: NSView {
     private let glass = NSGlassEffectView()
-    private let maskHost = NotchMaskHostView()
+    private struct MaskKey: Equatable {
+        let bounds: CGRect
+        let usePillMode: Bool
+        let topRadius: CGFloat
+        let bottomRadius: CGFloat
+    }
 
-    private var usePillMode: Bool = false
+    private let maskLayer = CALayer()
+    private var cachedKey: MaskKey?
+    private var usePillMode = false
     private var topCornerRadius: CGFloat = 19
     private var bottomCornerRadius: CGFloat = 24
 
@@ -84,26 +91,19 @@ final class LiquidGlassContainerView: NSView {
             glass.topAnchor.constraint(equalTo: topAnchor),
             glass.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
-        // Mask the container so the glass never bleeds outside the notch shape.
-        wantsLayer = true
-        layer?.mask = maskHost.makeMaskLayer()
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func updateMaskParameters(usePillMode: Bool, topCornerRadius: CGFloat, bottomCornerRadius: CGFloat) {
-        let changed = self.usePillMode != usePillMode
-            || abs(self.topCornerRadius - topCornerRadius) > 0.05
-            || abs(self.bottomCornerRadius - bottomCornerRadius) > 0.05
+        guard self.usePillMode != usePillMode
+            || self.topCornerRadius != topCornerRadius
+            || self.bottomCornerRadius != bottomCornerRadius else { return }
         self.usePillMode = usePillMode
         self.topCornerRadius = topCornerRadius
         self.bottomCornerRadius = bottomCornerRadius
         glass.cornerRadius = bottomCornerRadius
-        if changed {
-            maskHost.updateMaskParameters(usePillMode: usePillMode, topCornerRadius: topCornerRadius, bottomCornerRadius: bottomCornerRadius)
-        } else {
-            maskHost.updateMaskParameters(usePillMode: usePillMode, topCornerRadius: topCornerRadius, bottomCornerRadius: bottomCornerRadius)
-        }
+        needsLayout = true
     }
 
     func updateTint(clarity: Double) {
@@ -115,62 +115,24 @@ final class LiquidGlassContainerView: NSView {
 
     override func layout() {
         super.layout()
-        maskHost.frame = bounds
-        maskHost.updateMaskParameters(usePillMode: usePillMode, topCornerRadius: topCornerRadius, bottomCornerRadius: bottomCornerRadius)
-        layer?.mask = maskHost.makeMaskLayer()
-    }
-}
-
-/// Empty host view whose sole job is to provide a notch-shaped mask for the glass.
-@available(macOS 26.0, *)
-final class NotchMaskHostView: NSView {
-    private struct MaskKey: Equatable {
-        var width: Int
-        var height: Int
-        var usePillMode: Bool
-        var topRadiusTenths: Int
-        var bottomRadiusTenths: Int
+        updateMaskIfNeeded()
     }
 
-    private var usePillMode: Bool = false
-    private var topCornerRadius: CGFloat = 19
-    private var bottomCornerRadius: CGFloat = 24
-    private var cachedKey: MaskKey?
-
-    override var isFlipped: Bool { true }
-
-    func updateMaskParameters(usePillMode: Bool, topCornerRadius: CGFloat, bottomCornerRadius: CGFloat) {
-        let changed = self.usePillMode != usePillMode
-            || abs(self.topCornerRadius - topCornerRadius) > 0.05
-            || abs(self.bottomCornerRadius - bottomCornerRadius) > 0.05
-        self.usePillMode = usePillMode
-        self.topCornerRadius = topCornerRadius
-        self.bottomCornerRadius = bottomCornerRadius
-        if changed { rebuildMaskIfNeeded(force: true) } else { rebuildMaskIfNeeded(force: false) }
-    }
-
-    override func layout() {
-        super.layout()
-        rebuildMaskIfNeeded(force: false)
-    }
-
-    private func rebuildMaskIfNeeded(force: Bool) {
+    private func updateMaskIfNeeded() {
+        guard let layer else { return }
         let size = bounds.size
-        guard size.width > 2, size.height > 2 else { return }
+        guard size.width > 2, size.height > 2 else {
+            layer.mask = nil
+            cachedKey = nil
+            return
+        }
         let key = MaskKey(
-            width: Int((size.width * 2).rounded()),
-            height: Int((size.height * 2).rounded()),
+            bounds: bounds,
             usePillMode: usePillMode,
-            topRadiusTenths: Int((topCornerRadius * 10).rounded()),
-            bottomRadiusTenths: Int((bottomCornerRadius * 10).rounded())
+            topRadius: topCornerRadius,
+            bottomRadius: bottomCornerRadius
         )
-        if !force, cachedKey == key { return }
-        cachedKey = key
-    }
-
-    func makeMaskLayer() -> CALayer? {
-        let size = bounds.size
-        guard size.width > 2, size.height > 2 else { return nil }
+        guard cachedKey != key || layer.mask !== maskLayer else { return }
 
         let pill = usePillMode
         let topR = topCornerRadius
@@ -196,11 +158,17 @@ final class NotchMaskHostView: NSView {
         }
         img.capInsets = NSEdgeInsets()
         var proposed = NSRect(origin: .zero, size: size)
-        let cg = img.cgImage(forProposedRect: &proposed, context: nil, hints: nil)
-        let m = CALayer()
-        m.frame = bounds
-        m.contents = cg
-        return m
+        guard let image = img.cgImage(forProposedRect: &proposed, context: nil, hints: nil) else { return }
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        maskLayer.frame = layer.bounds
+        maskLayer.contents = image
+        if layer.mask !== maskLayer {
+            layer.mask = maskLayer
+        }
+        CATransaction.commit()
+        cachedKey = key
     }
 }
 

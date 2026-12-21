@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct TabSelectionView: View {
@@ -15,6 +16,9 @@ struct TabSelectionView: View {
                 Button {
                     SettingsManager.shared.performHaptic(.alignment)
                     coordinator.currentTab = tab
+                    if tab == .clipboard, let panel = NSApp.currentEvent?.window as? NotchPanel {
+                        panel.makeKey()
+                    }
                 } label: {
                     HStack(spacing: 4.5) {
                         Image(systemName: tab.icon)

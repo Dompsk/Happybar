@@ -44,3 +44,27 @@ public struct ClipboardHistory {
         entries.removeAll()
     }
 }
+
+public enum ClipboardFilter: String, CaseIterable, Identifiable {
+    case all = "All"
+    case pinned = "Pinned"
+    case images = "Images"
+
+    public var id: String { rawValue }
+
+    public func search<Entry>(
+        _ entries: [Entry], query: String, text: KeyPath<Entry, String?>,
+        isPinned: KeyPath<Entry, Bool>, isImage: KeyPath<Entry, Bool>
+    ) -> [Entry] {
+        let tokens = query.split(whereSeparator: \.isWhitespace)
+        return entries.filter { entry in
+            if self == .pinned && !entry[keyPath: isPinned] { return false }
+            let image = entry[keyPath: isImage]
+            if self == .images && !image { return false }
+            let searchableText = image ? "image screenshot photo รูปภาพ ภาพหน้าจอ" : (entry[keyPath: text] ?? "")
+            return tokens.allSatisfy {
+                searchableText.range(of: $0, options: .caseInsensitive) != nil
+            }
+        }
+    }
+}

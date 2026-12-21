@@ -1,15 +1,14 @@
+import HappybarCore
 import SwiftUI
 
-private enum ClipboardFilter: String, CaseIterable, Identifiable {
-    case all = "All"
-    case pinned = "Pinned"
-    case images = "Images"
-
-    var id: String { rawValue }
+extension Notification.Name {
+    static let clipboardFind = Self("HappybarClipboardFind")
+    static let clipboardEscape = Self("HappybarClipboardEscape")
 }
 
 private final class ClipboardUIState: ObservableObject {
     @Published var copiedId: UUID?
+    @Published var selectedID: UUID?
     @Published var searchText: String = ""
     @Published var filter: ClipboardFilter = .all
 }
@@ -17,78 +16,48 @@ private final class ClipboardUIState: ObservableObject {
 struct ClipboardView: View {
     @StateObject private var clipboard = ClipboardManager.shared
     @StateObject private var ui = ClipboardUIState()
+    @FocusState private var searchFocused: Bool
     @ObservedObject private var settings = SettingsManager.shared
 
     private var theme: HappybarTheme { settings.appTheme }
 
     private var filteredEntries: [ClipboardEntry] {
-        let query = ui.searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return clipboard.entries.filter { entry in
-            switch ui.filter {
-            case .all: break
-            case .pinned: if !entry.isPinned { return false }
-            case .images: if !entry.isImage { return false }
-            }
-            if query.isEmpty { return true }
-            if let text = entry.textValue {
-                return text.lowercased().contains(query)
-            }
-            return "image screenshot photo".contains(query)
-        }
+        ui.filter.search(clipboard.entries, query: ui.searchText, text: \.textValue,
+                         isPinned: \.isPinned, isImage: \.isImage)
     }
 
     var body: some View {
+        let results = filteredEntries
         VStack(alignment: .leading, spacing: 8) {
-            // Header: search bar + filter pills + clear
             HStack(spacing: 8) {
-                HStack(spacing: 5) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(theme.textMuted)
-                    TextField("Search clipboard…", text: $ui.searchText)
-                        .textFieldStyle(.plain)
-                        .font(theme.font(size: 11))
-                        .foregroundStyle(theme.textPrimary)
-                    if !ui.searchText.isEmpty {
-                        Button {
-                            ui.searchText = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(theme.textMuted)
+                NotchSearchField(placeholder: "Search clipboard…", text: $ui.searchText, theme: theme, focus: $searchFocused)
+                    .frame(maxWidth: 220)
+                    .onKeyPress(.upArrow) { moveSelection(in: results, by: -1) }
+                    .onKeyPress(.downArrow) { moveSelection(in: results, by: 1) }
+                    .onSubmit {
+                        if let entry = results.first(where: { $0.id == ui.selectedID }) ?? results.first {
+                            copy(entry)
                         }
-                        .buttonStyle(.plain)
                     }
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(theme.isTerminal ? theme.surface : Color.white.opacity(0.08)))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .stroke(theme.isTerminal ? theme.border : Color.clear, lineWidth: 0.8)
-                )
-                .frame(maxWidth: 220)
 
                 HStack(spacing: 3) {
-                    ForEach(ClipboardFilter.allCases) { f in
-                        Button {
-                            ui.filter = f
-                        } label: {
-                            Text(f.rawValue)
-                                .font(theme.font(size: 10, weight: ui.filter == f ? .semibold : .medium))
-                                .foregroundStyle(ui.filter == f ? (theme.isTerminal ? theme.accentPrimary : .white) : theme.textSecondary)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 3)
-                                .background(
-                                    Capsule().fill(ui.filter == f ? (theme.isTerminal ? theme.accentPrimary.opacity(0.20) : Color.white.opacity(0.16)) : Color.clear)
-                                )
-                                .contentShape(Capsule())
+                    ForEach(ClipboardFilter.allCases) { filter in
+                        NotchFilterChip(title: filter.rawValue, selected: ui.filter == filter, theme: theme) {
+                            ui.filter = filter
                         }
-                        .buttonStyle(.plain)
                     }
                 }
 
-                Spacer()
+                Spacer(minLength: 2)
+
+                if !ui.searchText.isEmpty {
+                    Text("\(results.count) / \(clipboard.entries.count)")
+                        .font(theme.font(size: 10))
+                        .foregroundStyle(theme.textSecondary)
+                        .monospacedDigit()
+                        .fixedSize()
+                        .accessibilityLabel("\(results.count) clipboard results")
+                }
 
                 if clipboard.entries.contains(where: { !$0.isPinned }) {
                     Button {
@@ -107,27 +76,50 @@ struct ClipboardView: View {
                 }
             }
 
-            if filteredEntries.isEmpty {
-                VStack(spacing: 6) {
-                    Image(systemName: ui.filter == .images ? "photo.on.rectangle" : "doc.on.clipboard")
-                        .font(.system(size: 22))
-                        .foregroundStyle(.white.opacity(0.35))
-                    Text(ui.searchText.isEmpty ? "No clipboard items yet" : "No matching items")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.white.opacity(0.55))
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if results.isEmpty {
+                NotchEmptyState(
+                    title: ui.searchText.isEmpty && clipboard.entries.isEmpty ? "No clipboard items yet" : "No matching items",
+                    icon: ui.filter == .images ? "photo.on.rectangle" : "doc.on.clipboard", theme: theme
+                )
+                .frame(maxHeight: .infinity)
             } else {
-                ScrollView {
-                    VStack(spacing: 5) {
-                        ForEach(filteredEntries) { entry in
-                            clipboardRow(entry)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(spacing: 5) {
+                            ForEach(results) { entry in
+                                clipboardRow(entry)
+                                    .id(entry.id)
+                            }
                         }
+                        .padding(.vertical, 2)
                     }
-                    .padding(.vertical, 2)
+                    .onChange(of: ui.selectedID) { _, id in
+                        if let id { proxy.scrollTo(id) }
+                    }
                 }
             }
         }
+        .onChange(of: results.map(\.id)) { _, _ in ui.selectedID = nil }
+        .onReceive(NotificationCenter.default.publisher(for: .clipboardFind)) { _ in
+            searchFocused = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .clipboardEscape)) { _ in
+            if !ui.searchText.isEmpty || searchFocused {
+                ui.searchText = ""
+                searchFocused = false
+                ui.selectedID = nil
+            } else {
+                AppState.shared.close(force: true, haptic: true)
+            }
+        }
+    }
+
+    private func moveSelection(in results: [ClipboardEntry], by offset: Int) -> KeyPress.Result {
+        guard searchFocused, !results.isEmpty else { return .ignored }
+        let current = results.firstIndex { $0.id == ui.selectedID } ?? (offset > 0 ? -1 : results.count)
+        let next = min(results.count - 1, max(0, current + offset))
+        ui.selectedID = results[next].id
+        return .handled
     }
 
     @ViewBuilder
@@ -214,15 +206,22 @@ struct ClipboardView: View {
             RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .stroke(theme.isTerminal ? (entry.isPinned ? theme.accentTertiary.opacity(0.35) : theme.border) : Color.clear, lineWidth: 0.7)
         )
-        .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-        .onTapGesture {
-            clipboard.copy(entry)
-            ui.copiedId = entry.id
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-                if ui.copiedId == entry.id {
-                    ui.copiedId = nil
-                }
+        .overlay {
+            if ui.selectedID == entry.id {
+                RoundedRectangle(cornerRadius: NotchTabLayout.rowRadius)
+                    .strokeBorder(theme.accentPrimary)
+                    .allowsHitTesting(false)
             }
+        }
+        .contentShape(RoundedRectangle(cornerRadius: NotchTabLayout.rowRadius))
+        .onTapGesture { copy(entry) }
+    }
+
+    private func copy(_ entry: ClipboardEntry) {
+        clipboard.copy(entry)
+        ui.copiedId = entry.id
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+            if ui.copiedId == entry.id { ui.copiedId = nil }
         }
     }
 

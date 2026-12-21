@@ -48,17 +48,9 @@ struct ShelfView: View {
             }
 
             if shelf.items.isEmpty {
-                VStack(spacing: 6) {
-                    Image(systemName: "tray.and.arrow.down.fill")
-                        .font(.system(size: 26))
-                        .foregroundStyle(dropState.isTargeted ? theme.accentPrimary : theme.textMuted)
-                    Text("Drop files here to stash them")
-                        .font(theme.font(size: 12, weight: .medium))
-                        .foregroundStyle(theme.textPrimary.opacity(0.82))
-                    Text("Drag them out anytime into chats, browser, or Finder")
-                        .font(theme.font(size: 10))
-                        .foregroundStyle(theme.textMuted)
-                }
+                NotchEmptyState(title: "Drop files here to stash them", icon: "tray.and.arrow.down",
+                                theme: theme, subtitle: "Drag them out to another app",
+                                highlighted: dropState.isTargeted)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)

@@ -120,57 +120,16 @@ struct DownloadsView: View {
     // MARK: - Search & filters (full width)
 
     private var searchField: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(theme.textMuted)
-            TextField("Search downloads, screenshots, and recordings", text: $state.searchText)
-                .textFieldStyle(.plain)
-                .font(theme.font(size: 12))
-                .foregroundStyle(theme.textPrimary)
-            if !state.searchText.isEmpty {
-                Button {
-                    state.searchText = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(theme.textMuted)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Clear search")
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(theme.isTerminal ? theme.surface : Color.clear))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(theme.isTerminal ? theme.border : Color.white.opacity(0.08), lineWidth: 0.8)
-        )
+        NotchSearchField(placeholder: "Search downloads, screenshots, and recordings",
+                         text: $state.searchText, theme: theme)
     }
 
     private var filterChips: some View {
         HStack(spacing: 6) {
             ForEach(DownloadFilter.allCases, id: \.self) { option in
-                Button {
+                NotchFilterChip(title: option.rawValue, selected: state.filter == option, theme: theme) {
                     state.filter = option
-                } label: {
-                    Text(option.rawValue)
-                        .font(theme.font(size: 10.5, weight: .medium))
-                        .foregroundStyle(state.filter == option ? (theme.isTerminal ? theme.accentPrimary : .white) : theme.textSecondary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(
-                            Capsule().fill(state.filter == option ? theme.accentPrimary.opacity(theme.isTerminal ? 0.22 : 0.35) : Color.clear)
-                        )
-                        .overlay(
-                            Capsule().stroke(
-                                state.filter == option && theme.isTerminal ? theme.accentPrimary.opacity(0.55) : Color.clear,
-                                lineWidth: 0.8
-                            )
-                        )
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(state.filter == option ? .isSelected : [])
-                .accessibilityLabel("Filter: \(option.rawValue)")
             }
             Spacer()
         }
@@ -180,16 +139,9 @@ struct DownloadsView: View {
 
     private var downloadsPane: some View {
         Group {
-            if !hasAnyDownloads {
-                Text("No recent downloads")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.gray)
-                    .padding(.vertical, 6)
-            } else if !hasDownloadMatches {
-                Text(downloadsEmptyMessage)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.gray)
-                    .padding(.vertical, 6)
+            if !hasAnyDownloads || !hasDownloadMatches {
+                NotchEmptyState(title: hasAnyDownloads ? downloadsEmptyMessage : "No recent downloads",
+                                icon: "arrow.down.circle", theme: theme)
             } else {
                 VStack(alignment: .leading, spacing: 10) {
                     if state.filter.includesImages && !filteredImages.isEmpty {

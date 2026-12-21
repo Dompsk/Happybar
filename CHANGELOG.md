@@ -2,6 +2,14 @@
 
 All notable changes to Happybar are documented here. Versions are grouped by release; unreleased work is listed at the top.
 
+## Unreleased
+
+### Fixed
+- Reuse the Liquid Glass mask across layouts and skip redrawing it while its geometry stays the same.
+- Poll Bluetooth battery levels only while the expanded header can show them.
+- Stop clipboard polling while tracking is paused and skip content copied before tracking resumes.
+- Stop the Settings Accessibility status poll when the Settings window closes.
+
 ## [1.5.0] — 2026-12-16
 
 ### Added

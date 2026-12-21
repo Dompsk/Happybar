@@ -35,17 +35,19 @@ final class SystemVolumeController: ObservableObject {
             mElement: kAudioObjectPropertyElementMain
         )
         let size = UInt32(MemoryLayout<Float32>.size)
-        if AudioObjectHasProperty(deviceID, &address) {
-            AudioObjectSetPropertyData(deviceID, &address, 0, nil, size, &floatVol)
-        }
+        guard AudioObjectHasProperty(deviceID, &address),
+              AudioObjectSetPropertyData(deviceID, &address, 0, nil, size, &floatVol) == noErr else { return }
         if clamped > 0.01 && isMuted {
             setMute(false, deviceID: deviceID)
         }
+        OSDManager.shared.show(.volume(level: volume, isMuted: isMuted))
     }
 
     func toggleMute() {
         guard let deviceID = defaultOutputDeviceID() else { return }
+        let wasMuted = isMuted
         setMute(!isMuted, deviceID: deviceID)
+        if wasMuted != isMuted { OSDManager.shared.show(.volume(level: volume, isMuted: isMuted)) }
     }
 
     // MARK: - CoreAudio Helpers

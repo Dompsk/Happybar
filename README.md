@@ -17,7 +17,7 @@ Happybar lives seamlessly at the top notch of your Mac screen, showing **Live Ac
   - Full playback controls (Play/Pause, Next/Previous, live progress bar) for YouTube in browsers, Apple Music, Spotify, and system media.
   - Auto-reconnects after macOS Sleep/Wake.
 - **File Shelf (Drag-to-Notch)**: Drag any file up to the notch to automatically open the Shelf and stash files temporarily, then drag them out into chats, browsers, or Finder anytime.
-- **Clipboard History**: Automatically tracks your last 20 copied text snippets with 1-click re-copy.
+- **Clipboard History**: Keeps up to 25 recent text and image entries for one-click re-copy, with pinned entries kept until removed.
 - **Recent Downloads**: Watches `~/Downloads` in real time (zero-polling filesystem watcher) with fast downsampled image thumbnails (`ImageIO` + `NSCache`) and draggable file list.
 - **AirDrop**: Drop files directly onto the notch to open macOS Share / AirDrop immediately.
 - **Battery Indicator & Settings**: Native macOS Settings window (`⌘,`) with **Launch at Login**, hover/close timing, visualizer themes, and Menu Bar controls.

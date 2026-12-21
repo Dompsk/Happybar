@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import Foundation
 import os
@@ -21,20 +22,38 @@ final class BluetoothBatteryMonitor: ObservableObject {
 
     private var timer: Timer?
     private var isRefreshing = false
+    private var lastRefresh: ContinuousClock.Instant?
+    private var wakeObserver: AnyCancellable?
 
     private init() {
-        refresh()
+        wakeObserver = NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.refresh(afterWake: true) }
+    }
+
+    func setHeaderVisible(_ visible: Bool) {
+        guard visible else {
+            timer?.invalidate()
+            timer = nil
+            return
+        }
+        guard timer == nil else { return }
         let t = Timer.scheduledTimer(withTimeInterval: 90.0, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
+            MainActor.assumeIsolated {
                 self?.refresh()
             }
         }
         t.tolerance = 10.0
         timer = t
+        refresh()
     }
 
-    func refresh() {
-        guard !isRefreshing else { return }
+    private func refresh(afterWake: Bool = false) {
+        guard timer != nil, !isRefreshing else { return }
+        let now = ContinuousClock.now
+        // Brief hover-driven collapses can reuse the last sample.
+        if !afterWake, let lastRefresh, now - lastRefresh < .seconds(15) { return }
+        lastRefresh = now
         isRefreshing = true
         Task { @MainActor [weak self] in
             let found: [BluetoothBatteryDevice] = await withCheckedContinuation { continuation in

@@ -325,6 +325,13 @@ final class TrackpadController: ObservableObject {
                 let fine = modifiers.fineControl || preciseSliding
                 let clampedSteps = max(-8, min(8, steps))
                 levelStore.sendSteps(control: control, signedSteps: clampedSteps, fine: fine)
+                if case .known(let level) = levelStore.state(for: control) {
+                    switch control {
+                    case .volume: OSDManager.shared.show(.volume(level: level, isMuted: false))
+                    case .brightness: OSDManager.shared.show(.brightness(level: level))
+                    case .keyboardLight: break
+                    }
+                }
                 if haptics != .off && deviceID != 0 {
                     system.tickHaptic(strength: haptics, deviceID: deviceID)
                 }

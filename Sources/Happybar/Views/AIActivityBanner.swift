@@ -172,6 +172,7 @@ final class AIActivityMonitor: ObservableObject {
         preview = nil
         let next = AIActivity(provider: provider, session: session, phase: phase,
                               tool: String((info["tool"] as? String ?? "").prefix(72)))
+        AIActivityHistoryStore.shared.record(next)
         if let current, current.provider != provider || current.session != session {
             pending.removeAll { $0.provider == provider && $0.session == session }
             if pending.count >= 12 { pending.removeFirst() }

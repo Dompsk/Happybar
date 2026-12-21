@@ -32,6 +32,7 @@ final class KeepAwakeManager: ObservableObject {
         )
         if result == kIOReturnSuccess {
             isActive = true
+            OSDManager.shared.show(.keepAwake(active: true))
         }
     }
 
@@ -40,5 +41,6 @@ final class KeepAwakeManager: ObservableObject {
         IOPMAssertionRelease(assertionID)
         assertionID = 0
         isActive = false
+        OSDManager.shared.show(.keepAwake(active: false))
     }
 }

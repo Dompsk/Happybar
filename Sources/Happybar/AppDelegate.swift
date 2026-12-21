@@ -12,9 +12,10 @@ final class NotchPanel: NSPanel {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var panel: NotchPanel?
     private var settingsWindow: NSWindow?
+    private lazy var accessibilityStatus = AccessibilityStatusMonitor()
     private var statusItem: NSStatusItem?
     private var cancellables = Set<AnyCancellable>()
     private var globalKeyMonitor: Any?
@@ -262,6 +263,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Settings Window
 
     func openSettings() {
+        accessibilityStatus.refresh()
         if let win = settingsWindow {
             win.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -279,10 +281,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         win.appearance = NSAppearance(named: .darkAqua)
         win.isReleasedWhenClosed = false
         win.center()
-        win.contentView = NSHostingView(rootView: SettingsView())
+        win.contentView = NSHostingView(rootView: SettingsView(axStatus: accessibilityStatus))
+        win.delegate = self
+        settingsWindow = win
         win.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
-        self.settingsWindow = win
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, window === settingsWindow else { return }
+        accessibilityStatus.stopPolling()
     }
 
     // MARK: - Keyboard Shortcuts & Commands
@@ -374,6 +382,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case 21: // Option + 4 -> Clipboard
                 TabCoordinator.shared.currentTab = .clipboard
                 AppState.shared.open(haptic: true)
+                panel?.makeKey()
                 return true
             case 23: // Option + 5 -> AirDrop
                 TabCoordinator.shared.currentTab = .airdrop
@@ -388,6 +397,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if commandShortcut && event.charactersIgnoringModifiers == "," {
                 openSettings()
                 return true
+            }
+            if let panel, (event.window ?? NSApp.keyWindow) === panel,
+               AppState.shared.isExpanded, TabCoordinator.shared.currentTab == .clipboard {
+                if commandShortcut && event.charactersIgnoringModifiers?.lowercased() == "f" {
+                    NotificationCenter.default.post(name: .clipboardFind, object: nil)
+                    return true
+                }
+                if event.keyCode == 53 {
+                    NotificationCenter.default.post(name: .clipboardEscape, object: nil)
+                    return true
+                }
             }
             if event.keyCode == 53 && AppState.shared.isExpanded { // Esc
                 AppState.shared.close(force: true, haptic: true)
