@@ -30,15 +30,21 @@ struct ContentView: View {
     @StateObject private var settings = SettingsManager.shared
     @StateObject private var battery = BatteryMonitor.shared
     @StateObject private var btBattery = BluetoothBatteryMonitor.shared
-    @StateObject private var keepAwake = KeepAwakeManager.shared
     @ObservedObject private var quickTimer = QuickTimerManager.shared
     @ObservedObject private var osd = OSDManager.shared
     @StateObject private var notchMetrics = NotchMetrics.shared
 
     var openSettingsAction: () -> Void = {}
 
+    private var showsLINENotificationBanner: Bool {
+        !appState.isExpanded
+            && !appState.isChargingBannerVisible
+            && !appState.isLowBatteryBannerVisible
+            && appState.activeLINENotification != nil
+    }
+
     private var showLiveActivity: Bool {
-        !appState.isExpanded && !showsAIActivityBanner && settings.showLiveActivity && np.hasTrack
+        !appState.isExpanded && !showsAIActivityBanner && !showsLINENotificationBanner && settings.showLiveActivity && np.hasTrack
     }
 
     private var hasVisibleAIQuota: Bool {
@@ -62,7 +68,7 @@ struct ContentView: View {
     }
 
     private var collapsedOSD: OSDEvent? {
-        guard settings.showNotchOSD, !showsAIActivityBanner,
+        guard settings.showNotchOSD, !showsAIActivityBanner, !showsLINENotificationBanner,
               !appState.isChargingBannerVisible, !appState.isLowBatteryBannerVisible else { return nil }
         return osd.event
     }
@@ -87,6 +93,9 @@ struct ContentView: View {
         }
         if appState.isLowBatteryBannerVisible {
             return 350
+        }
+        if appState.activeLINENotification != nil {
+            return 330
         }
         if aiActivity.visible != nil {
             if settings.aiBannerStyle == .slim {
@@ -134,6 +143,10 @@ struct ContentView: View {
         }
         if appState.isLowBatteryBannerVisible {
             return 64
+        }
+        if appState.activeLINENotification != nil {
+            let topClearance: CGFloat = (hasNotch && !usePillMode) ? max(32, screenNotchHeight) : 22
+            return topClearance + 46
         }
         if aiActivity.visible != nil {
             if settings.aiBannerStyle == .slim {
@@ -376,6 +389,7 @@ struct ContentView: View {
             .animation(.spring(response: 0.38, dampingFraction: 0.82), value: appState.isSneakPeekVisible)
             .animation(.spring(response: 0.42, dampingFraction: 0.78), value: appState.isLowBatteryBannerVisible)
             .animation(.spring(response: 0.42, dampingFraction: 0.76), value: appState.isChargingBannerVisible)
+            .animation(.spring(response: 0.38, dampingFraction: 0.80), value: appState.activeLINENotification != nil)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .onChange(of: appState.isExpanded && settings.showBatteryInHeader, initial: true) { _, visible in
@@ -411,8 +425,8 @@ struct ContentView: View {
         } else {
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
-                    if showsAIActivityBanner {
-                        // Keep top hardware notch strip clear so YouTube art never stacks on the AI mascot
+                    if showsAIActivityBanner || showsLINENotificationBanner {
+                        // Keep top hardware notch strip clear so YouTube art never stacks on banners
                         Color.clear
                     } else if showLiveActivity {
                         // Left side: mini album artwork (click to play/pause or hover to expand)
@@ -457,7 +471,7 @@ struct ContentView: View {
                         .padding(.horizontal, 16)
                     }
                 }
-                .frame(height: showsAIActivityBanner
+                .frame(height: (showsAIActivityBanner || showsLINENotificationBanner)
                     ? ((hasNotch && !usePillMode) ? max(32, screenNotchHeight) : 22)
                     : 32)
 
@@ -494,6 +508,22 @@ struct ContentView: View {
                 .padding(.horizontal, 18)
                 .padding(.bottom, 8)
                 .transition(.move(edge: .top).combined(with: .opacity))
+            } else if let lineNote = appState.activeLINENotification {
+                LINENotificationBanner(
+                    notification: lineNote,
+                    showPreview: settings.lineShowMessagePreview,
+                    onOpen: {
+                        appState.dismissLINENotification()
+                        LINENotificationMonitor.shared.openLINEApp()
+                    },
+                    onDismiss: {
+                        appState.dismissLINENotification()
+                    },
+                    onHoverChanged: { hovered in
+                        appState.setLINENotificationHovered(hovered)
+                    }
+                )
+                .transition(.move(edge: .top).combined(with: .opacity))
             } else if let activity = aiActivity.visible {
                 AIActivityBanner(activity: activity, percent: aiActivity.usedPercent,
                                  onQuotaHover: handleQuotaHover)
@@ -517,7 +547,7 @@ struct ContentView: View {
                 .padding(.bottom, 6)
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
-            if quickTimer.isActive && !showsAIActivityBanner &&
+            if quickTimer.isActive && !showsAIActivityBanner && !showsLINENotificationBanner &&
                 !appState.isChargingBannerVisible && !appState.isLowBatteryBannerVisible {
                 Label {
                     Text(Duration.seconds(quickTimer.remainingSeconds).formatted(.time(pattern: .minuteSecond)))
@@ -585,16 +615,6 @@ struct ContentView: View {
                         .padding(.vertical, 3)
                         .fixedSize(horizontal: true, vertical: false)
                         .background(Capsule().fill(Color.clear))
-                    }
-
-                    // Keep Awake (Caffeinate) coffee cup toggle
-                    HeaderIconButton(
-                        systemName: keepAwake.isActive ? "cup.and.saucer.fill" : "cup.and.saucer",
-                        isActive: keepAwake.isActive,
-                        activeColor: theme.isTerminal ? theme.accentTertiary : .orange,
-                        helpText: keepAwake.isActive ? "Keep Awake: ON (Click to allow sleep)" : "Keep Awake: OFF (Prevent display sleep)"
-                    ) {
-                        keepAwake.toggle()
                     }
 
                     // Pin / Lock open button
@@ -695,7 +715,10 @@ struct ContentView: View {
     }
 
     private var showsAIActivityBanner: Bool {
-        !appState.isChargingBannerVisible && !appState.isLowBatteryBannerVisible && aiActivity.visible != nil
+        !appState.isChargingBannerVisible
+            && !appState.isLowBatteryBannerVisible
+            && appState.activeLINENotification == nil
+            && aiActivity.visible != nil
     }
 
     /// Schedules hover-open. It is held while the pointer rests on the AI

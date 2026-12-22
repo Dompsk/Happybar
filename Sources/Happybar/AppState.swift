@@ -16,6 +16,7 @@ final class AppState: ObservableObject {
     @Published var lowBatteryBannerPercentage: Int = 40
     @Published var isChargingBannerVisible: Bool = false
     @Published var chargingBannerPercentage: Int = 100
+    @Published var activeLINENotification: LINEMessageNotification?
 
     /// Bumped on every explicit open/close request. Hover-scheduled work
     /// captures the value when scheduled and aborts if it changed meanwhile,
@@ -26,6 +27,8 @@ final class AppState: ObservableObject {
     private var sneakPeekTask: Task<Void, Never>?
     private var lowBatteryTask: Task<Void, Never>?
     private var chargingTask: Task<Void, Never>?
+    private var lineBannerTask: Task<Void, Never>?
+    private var isLINEBannerHovered: Bool = false
 
     private init() {}
 
@@ -125,6 +128,49 @@ final class AppState: ObservableObject {
             guard !Task.isCancelled else { return }
             withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) {
                 self?.isChargingBannerVisible = false
+            }
+        }
+    }
+
+    func triggerLINENotification(_ notification: LINEMessageNotification) {
+        guard SettingsManager.shared.lineNotificationsEnabled, !isExpanded else { return }
+        lineBannerTask?.cancel()
+        if SettingsManager.shared.linePlayHaptic {
+            SettingsManager.shared.performHaptic(.alignment)
+        }
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.80)) {
+            activeLINENotification = notification
+        }
+        scheduleLINEDismiss()
+    }
+
+    func dismissLINENotification() {
+        lineBannerTask?.cancel()
+        lineBannerTask = nil
+        isLINEBannerHovered = false
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+            activeLINENotification = nil
+        }
+    }
+
+    func setLINENotificationHovered(_ hovered: Bool) {
+        isLINEBannerHovered = hovered
+        if hovered {
+            lineBannerTask?.cancel()
+            lineBannerTask = nil
+        } else if activeLINENotification != nil {
+            scheduleLINEDismiss(duration: 1.8)
+        }
+    }
+
+    private func scheduleLINEDismiss(duration: Double? = nil) {
+        let delay = duration ?? SettingsManager.shared.lineBannerDuration
+        lineBannerTask?.cancel()
+        lineBannerTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard let self, !Task.isCancelled, !self.isLINEBannerHovered else { return }
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                self.activeLINENotification = nil
             }
         }
     }

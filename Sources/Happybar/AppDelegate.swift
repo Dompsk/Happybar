@@ -37,6 +37,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         observeScreenChanges()
         observeSettings()
         TrackpadController.shared.startIfEnabled()
+        LINENotificationMonitor.shared.startIfEnabled()
+        // Restore persisted Keep Awake state (if enabled in Settings).
+        _ = KeepAwakeManager.shared
         ClaudeDesktopMonitor.shared.setEnabled(SettingsManager.shared.claudeDesktopActivityEnabled)
         if SettingsManager.shared.claudeDesktopActivityEnabled {
             ClaudeDesktopMonitor.shared.startIfNeeded()
@@ -83,8 +86,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Stop the MediaRemote stream child process so it is not orphaned
         // (SIGTERM/kill loses the singleton deinit, leaving perl streamers behind).
         NowPlayingController.shared.shutdown()
-        KeepAwakeManager.shared.deactivate()
+        KeepAwakeManager.shared.releaseAssertion()
         TrackpadController.shared.stop()
+        LINENotificationMonitor.shared.stop()
     }
 
     private var terminationSources: [DispatchSourceSignal] = []
@@ -97,7 +101,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
             source.setEventHandler {
                 NowPlayingController.shared.shutdown()
-                KeepAwakeManager.shared.deactivate()
+                KeepAwakeManager.shared.releaseAssertion()
+                LINENotificationMonitor.shared.stop()
                 TrackpadController.shared.stop()
                 exit(0)
             }
@@ -453,7 +458,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func menuReplayBoot() { BootSplashWindowController.shared.show() }
     @objc private func menuOpenSettings() { openSettings() }
     @objc private func menuQuit() {
-        KeepAwakeManager.shared.deactivate()
+        KeepAwakeManager.shared.releaseAssertion()
         NSApp.terminate(nil)
     }
 }

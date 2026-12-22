@@ -146,6 +146,46 @@ final class SettingsManager: ObservableObject {
     // Clipboard
     @AppStorage("clipboardTrackingEnabled") var clipboardTrackingEnabled: Bool = true
 
+    // Keep Awake (prevent display sleep)
+    @AppStorage("keepAwakeEnabled") var keepAwakeEnabled: Bool = false {
+        didSet {
+            guard keepAwakeEnabled != oldValue else { return }
+            if keepAwakeEnabled {
+                KeepAwakeManager.shared.activate(showOSD: true)
+            } else {
+                KeepAwakeManager.shared.deactivate(showOSD: true)
+            }
+        }
+    }
+
+    // Convenience aliases for Keep Awake state (persisted under the same key).
+    var keepAwake: Bool {
+        get { keepAwakeEnabled }
+        set { keepAwakeEnabled = newValue }
+    }
+    var keepAwakeOn: Bool {
+        get { keepAwakeEnabled }
+        set { keepAwakeEnabled = newValue }
+    }
+    var keepAwakeMode: Bool {
+        get { keepAwakeEnabled }
+        set { keepAwakeEnabled = newValue }
+    }
+    var preventSleep: Bool {
+        get { keepAwakeEnabled }
+        set { keepAwakeEnabled = newValue }
+    }
+    var keepDisplayAwake: Bool {
+        get { keepAwakeEnabled }
+        set { keepAwakeEnabled = newValue }
+    }
+
+    // LINE Notifications
+    @AppStorage("lineNotificationsEnabled") var lineNotificationsEnabled: Bool = true
+    @AppStorage("lineShowMessagePreview") var lineShowMessagePreview: Bool = true
+    @AppStorage("lineBannerDuration") var lineBannerDuration: Double = 4.5
+    @AppStorage("linePlayHaptic") var linePlayHaptic: Bool = true
+
     private init() {}
 
     /// Best-effort removal of the Launch at Login item (used by Uninstall).
