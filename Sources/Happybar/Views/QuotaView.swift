@@ -26,19 +26,6 @@ final class QuotaState: ObservableObject {
     private var refreshing = false
     private var lastAttempt = Date.distantPast
     private var lastAgyRevision = 0
-    @Published var lastSuccess: Date?
-    private var openCodeAttempt = Date.distantPast
-    private var openCodeRevision = 0
-    private var loadingOpenCode = false
-
-    func refreshOpenCode() async {
-        guard !loadingOpenCode, revision != openCodeRevision || Date().timeIntervalSince(openCodeAttempt) >= 300 else { return }
-        openCodeAttempt = Date()
-        openCodeRevision = revision
-        loadingOpenCode = true
-        openCode = await Task.detached(priority: .utility) { QuotaView.openCodeUsage() }.value
-        loadingOpenCode = false
-    }
 
     var agyFiveHourRemaining: Int? {
         guard let row = agy.rows.first(where: { $0.period == "5h" }),
@@ -60,13 +47,11 @@ final class QuotaState: ObservableObject {
             agy.note = "Refresh failed · Retry ↻"
         } else {
             agy = next
-            if !next.rows.isEmpty { lastSuccess = Date() }
         }
     }
 
     @Published fileprivate var codex = QuotaReading(note: "Loading…")
     @Published fileprivate var agy = QuotaReading(note: "Loading…")
-    @Published var openCode = "Loading…"
     @Published var revision = 0
 
 }
@@ -81,39 +66,25 @@ struct QuotaView: View {
     private let spectrum: [Color] = [.pink, .orange, .yellow, .mint, .cyan, .blue, .purple]
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text(state.heading).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
-                        .accessibilityLabel("Quota remaining")
-                    Spacer()
-                    Button { state.revision += 1 } label: { Image(systemName: "arrow.clockwise") }
-                        .accessibilityLabel("Refresh quota")
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(state.heading).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
+                    .accessibilityLabel("Quota remaining")
+                Spacer()
+                Button { state.revision += 1 } label: { Image(systemName: "arrow.clockwise") }
+                    .accessibilityLabel("Refresh quota")
+            }
+            HStack(alignment: .top, spacing: 8) {
+                card("Antigravity", icon: "sparkles", color: .mint) {
+                    meters(state.agy, colors: spectrum)
                 }
-                HStack(alignment: .top, spacing: 8) {
-                    card("Antigravity", icon: "sparkles", color: .mint) {
-                        meters(state.agy, colors: spectrum)
-                        if let date = state.lastSuccess {
-                            Text("Updated \(date.formatted(.relative(presentation: .numeric)))")
-                                .foregroundStyle(.secondary)
-                                .help(date.formatted())
-                        }
-                    }
-                    card("Codex", icon: "terminal", color: theme.accentPrimary) {
-                        meters(state.codex, colors: [theme.accentPrimary, theme.accentSecondary])
-                    }
-                }
-                Divider().opacity(0.45)
-                card("OpenCode", icon: "chevron.left.forwardslash.chevron.right", color: theme.accentTertiary) {
-                    HStack {
-                        Text("Last 7 days").foregroundStyle(.secondary)
-                        Spacer()
-                        Text(state.openCode).monospacedDigit()
-                    }
+                card("Codex", icon: "terminal", color: theme.accentPrimary) {
+                    meters(state.codex, colors: [theme.accentPrimary, theme.accentSecondary])
                 }
             }
-            .font(.caption)
         }
+        .font(.caption)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .task {
             guard !state.didShowIntro else { return }
             state.didShowIntro = true
@@ -124,9 +95,6 @@ struct QuotaView: View {
                 state.heading = String(title.prefix(length)) + "▌"
                 do { try await Task.sleep(for: .milliseconds(32)) } catch { return }
             }
-        }
-        .task(id: state.revision) {
-            await state.refreshOpenCode()
         }
         .task(id: state.revision) {
             state.codex = await CodexQuotaCache.shared.snapshot(revision: state.revision)
@@ -156,9 +124,12 @@ struct QuotaView: View {
 
     @ViewBuilder
     private func meters(_ reading: QuotaReading, colors: [Color]) -> some View {
-        ForEach(reading.rows.indices, id: \.self) { index in
-            let row = reading.rows[index]
-            if !row.group.isEmpty && (index == 0 || reading.rows[index - 1].group != row.group) {
+        let sortedRows = reading.rows.sorted { lhs, rhs in
+            periodOrder(lhs.period) < periodOrder(rhs.period)
+        }
+        ForEach(sortedRows.indices, id: \.self) { index in
+            let row = sortedRows[index]
+            if !row.group.isEmpty && (index == 0 || sortedRows[index - 1].group != row.group) {
                 Text(row.group).foregroundStyle(.secondary)
             }
             HStack {
@@ -188,16 +159,12 @@ struct QuotaView: View {
         }
     }
 
-    nonisolated fileprivate static func openCodeUsage() -> String {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let paths = [home + "/.opencode/bin/opencode", home + "/.local/bin/opencode", "/opt/homebrew/bin/opencode", "/usr/local/bin/opencode"]
-        guard let path = paths.first(where: FileManager.default.isExecutableFile(atPath:)) else { return "OpenCode CLI unavailable" }
-        guard let result = output(path, ["stats", "--days", "7", "--json"]),
-              let stats = try? JSONSerialization.jsonObject(with: Data(result.utf8)) as? [String: Any],
-              let sessions = stats["sessions"] as? Int, let prompts = stats["prompts"] as? Int else {
-            return "Usage unavailable"
+    private func periodOrder(_ period: String) -> Int {
+        switch period.lowercased() {
+        case "5h": return 0
+        case "weekly": return 1
+        default: return 2
         }
-        return "\(sessions.formatted()) sessions · \(prompts.formatted()) prompts"
     }
 
     nonisolated private static func output(_ path: String, _ arguments: [String]) -> String? {
@@ -311,7 +278,7 @@ private actor CodexQuotaCache {
                     let date = formatter.date(from: stamp) ?? ISO8601DateFormatter().date(from: stamp)
                     if let date, date >= latest {
                         latest = date
-                        reading = QuotaReading(rows: rows, note: "Updated " + date.formatted(date: .abbreviated, time: .shortened))
+                        reading = QuotaReading(rows: rows)
                     }
                     break
                 }

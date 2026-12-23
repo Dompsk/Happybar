@@ -288,6 +288,7 @@ struct AIActivityBanner: View {
         }
         .foregroundStyle(theme.textPrimary)
         .padding(.horizontal, 14)
+        .padding(.top, 6)
         .padding(.bottom, 6)
         .accessibilityElement(children: .combine)
     }
