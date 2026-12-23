@@ -17,9 +17,9 @@ final class DownloadsMonitor: ObservableObject {
     private var debounceTask: Task<Void, Never>?
     private var fallbackTimer: Timer?
     private var started = false
-    /// Incremented per refresh; only the newest scan result is applied so a
-    /// slow older scan cannot overwrite fresher state.
-    private var refreshGeneration: UInt64 = 0
+    private var scanning = false
+    private var needsRescan = false
+    private var lastScan = Date.distantPast
 
     private init() {}
 
@@ -31,11 +31,11 @@ final class DownloadsMonitor: ObservableObject {
         guard !started else { return }
         started = true
         refresh()
-        startWatchingDownloads()
         // Lightweight fallback check every 90s with generous tolerance in case of edge-case FS events
         let timer = Timer.scheduledTimer(withTimeInterval: 90.0, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.refresh()
+                guard let self, self.watcherSource == nil || Date().timeIntervalSince(self.lastScan) >= 600 else { return }
+                self.refresh()
             }
         }
         timer.tolerance = 5.0
@@ -56,7 +56,10 @@ final class DownloadsMonitor: ObservableObject {
             queue: DispatchQueue.global(qos: .utility)
         )
         source.setEventHandler { [weak self] in
+            let replaced = !source.data.intersection([.delete, .rename]).isEmpty
+            if replaced { source.cancel() }
             Task { @MainActor [weak self] in
+                if replaced { self?.watcherSource = nil }
                 self?.scheduleRefresh()
             }
         }
@@ -80,12 +83,17 @@ final class DownloadsMonitor: ObservableObject {
         if started && watcherSource == nil {
             startWatchingDownloads()
         }
-        refreshGeneration &+= 1
-        let generation = refreshGeneration
+        guard !scanning else { needsRescan = true; return }
+        scanning = true
+        lastScan = Date()
         Task.detached(priority: .utility) {
             let (imgs, fls, error) = Self.scanDownloads()
             await MainActor.run {
-                guard generation == self.refreshGeneration else { return }
+                self.scanning = false
+                if self.needsRescan {
+                    self.needsRescan = false
+                    self.refresh()
+                }
                 if self.recentImages != imgs {
                     self.recentImages = imgs
                 }

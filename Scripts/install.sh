@@ -3,7 +3,7 @@ set -e
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="Happybar"
 BUNDLE_ID="com.dompsk.happybar"
-VERSION="1.5.18"
+VERSION="1.5.19"
 # Single source of truth: repo-root VERSION file overrides the fallback above.
 # release.sh keeps both in sync; install.sh always prefers VERSION.
 if [ -f "$PROJECT_DIR/VERSION" ]; then
@@ -13,7 +13,8 @@ BUILD_DIR="$PROJECT_DIR/.build/release"
 APP_DIR="/Applications/$APP_NAME.app"
 
 cd "$PROJECT_DIR"
-swift build -c release
+# Avoid SwiftPM's shared Library caches, which may be read-only in restricted setups.
+swift build -c release --disable-dependency-cache --manifest-cache local
 
 # Assemble bundle
 rm -rf "$APP_DIR"

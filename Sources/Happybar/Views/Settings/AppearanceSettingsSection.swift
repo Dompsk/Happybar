@@ -84,7 +84,7 @@ struct AppearanceSettingsSection: View {
                             .font(.system(size: 10.5))
                             .foregroundStyle(.secondary)
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 82), alignment: .leading)], alignment: .leading, spacing: 6) {
-                            ForEach(AppTab.allCases) { tab in
+                            ForEach(settings.orderedTabs) { tab in
                                 let visible = settings.isTabVisible(tab)
                                 Button {
                                     settings.performHaptic(.alignment)
@@ -119,10 +119,45 @@ struct AppearanceSettingsSection: View {
                     }
                     Divider().opacity(0.35)
                     VStack(alignment: .leading, spacing: 8) {
+                        Text("Tab order")
+                            .font(.system(size: 12.5, weight: .medium))
+                        let tabs = settings.visibleTabs
+                        ForEach(tabs) { tab in
+                            HStack {
+                                HStack {
+                                    Image(systemName: "line.3.horizontal").foregroundStyle(.secondary)
+                                    Label(tab.rawValue, systemImage: tab.icon)
+                                }
+                                .draggable("happybar-tab:" + tab.rawValue)
+                                .help("Drag to reorder")
+                                Spacer()
+                                Picker("Position for " + tab.rawValue, selection: Binding(
+                                    get: { settings.visibleTabs.firstIndex(of: tab) ?? 0 },
+                                    set: { settings.moveVisibleTab(tab, to: $0) }
+                                )) {
+                                    ForEach(tabs.indices, id: \.self) { index in
+                                        Text(String(index + 1)).tag(index)
+                                    }
+                                }
+                                .labelsHidden()
+                                .frame(width: 56)
+                            }
+                            .contentShape(Rectangle())
+                            .dropDestination(for: String.self) { items, _ in
+                                guard let value = items.first, value.hasPrefix("happybar-tab:"),
+                                      let source = AppTab(rawValue: String(value.dropFirst("happybar-tab:".count))),
+                                      let destination = settings.visibleTabs.firstIndex(of: tab) else { return false }
+                                settings.moveVisibleTab(source, to: destination)
+                                return true
+                            }
+                        }
+                    }
+                    Divider().opacity(0.35)
+                    VStack(alignment: .leading, spacing: 8) {
                         Text("Apply glass on tabs")
                             .font(.system(size: 12.5, weight: .medium))
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 82), alignment: .leading)], alignment: .leading, spacing: 6) {
-                            ForEach(AppTab.allCases) { tab in
+                            ForEach(settings.orderedTabs) { tab in
                                 let active = settings.isGlassEnabled(for: tab)
                                 Button {
                                     settings.performHaptic(.alignment)

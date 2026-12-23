@@ -27,6 +27,13 @@ struct AISettingsSection: View {
                 }
                     .disabled(!settings.aiActivityEnabled)
                 Divider()
+                Picker("Five-hour quota alert", selection: $settings.quotaAlertThreshold) {
+                    Text("Off").tag(0)
+                    ForEach([10, 20, 30], id: \.self) { Text("\($0)% remaining").tag($0) }
+                }
+                .onChange(of: settings.quotaAlertThreshold) { _, threshold in
+                    if threshold > 0 { QuotaAlerts.requestPermission() }
+                }
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Banner style")

@@ -22,7 +22,7 @@ struct LINEMessageNotification: Identifiable, Equatable {
 
 /// Watches macOS Notification Center (`com.apple.notificationcenterui`) AND LINE's own
 /// small floating notification popups (`jp.naver.line.mac`) via Accessibility APIs, with a
-/// lightweight 1.0s window scan fallback so messages are caught even when macOS reuses a
+/// periodic window scan fallback so messages are caught even when macOS reuses a
 /// persistent Notification Center window instead of firing `kAXWindowCreatedNotification`.
 @MainActor
 final class LINENotificationMonitor: ObservableObject {
@@ -44,6 +44,8 @@ final class LINENotificationMonitor: ObservableObject {
     nonisolated(unsafe) private var lineAppElement: AXUIElement?
 
     nonisolated(unsafe) private var pollTimer: Timer?
+    private var ncReceivesChanges = false
+    private var lineReceivesChanges = false
     private var delayedScanTask: Task<Void, Never>?
 
     /// Fingerprints currently visible on screen so a static banner never re-triggers.
@@ -82,6 +84,7 @@ final class LINENotificationMonitor: ObservableObject {
     }
 
     func stop() {
+        isEnabled = false
         pollTimer?.invalidate()
         pollTimer = nil
         delayedScanTask?.cancel()
@@ -118,11 +121,15 @@ final class LINENotificationMonitor: ObservableObject {
 
     private func startPollTimerIfNeeded() {
         guard pollTimer == nil else { return }
-        let t = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+        let observersReady = ncReceivesChanges && (linePID == 0 || lineReceivesChanges)
+        let interval: TimeInterval = !isAccessibilityGranted ? 5 : (observersReady ? 3 : 1)
+        let t = Timer.scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self, self.isEnabled else { return }
+                self.pollTimer = nil
                 self.refreshStatusAndAttach()
                 self.scanCurrentBanners()
+                self.startPollTimerIfNeeded()
             }
         }
         t.tolerance = 0.25
@@ -180,7 +187,7 @@ final class LINENotificationMonitor: ObservableObject {
 
         let appElement = AXUIElementCreateApplication(pid)
         AXObserverAddNotification(newObserver, appElement, kAXWindowCreatedNotification as CFString, nil)
-        AXObserverAddNotification(newObserver, appElement, kAXLayoutChangedNotification as CFString, nil)
+        ncReceivesChanges = AXObserverAddNotification(newObserver, appElement, kAXLayoutChangedNotification as CFString, nil) == .success
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(newObserver), .defaultMode)
 
         ncObserver = newObserver
@@ -204,7 +211,7 @@ final class LINENotificationMonitor: ObservableObject {
         }
 
         let appElement = AXUIElementCreateApplication(pid)
-        AXObserverAddNotification(newObserver, appElement, kAXWindowCreatedNotification as CFString, nil)
+        lineReceivesChanges = AXObserverAddNotification(newObserver, appElement, kAXWindowCreatedNotification as CFString, nil) == .success
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(newObserver), .defaultMode)
 
         lineObserver = newObserver
@@ -225,6 +232,7 @@ final class LINENotificationMonitor: ObservableObject {
             AXObserverRemoveNotification(ncObserver, ncAppElement, kAXLayoutChangedNotification as CFString)
             CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(ncObserver), .defaultMode)
         }
+        ncReceivesChanges = false
         ncObserver = nil
         ncAppElement = nil
         ncPID = 0
@@ -236,6 +244,7 @@ final class LINENotificationMonitor: ObservableObject {
             AXObserverRemoveNotification(lineObserver, lineAppElement, kAXWindowCreatedNotification as CFString)
             CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(lineObserver), .defaultMode)
         }
+        lineReceivesChanges = false
         lineObserver = nil
         lineAppElement = nil
         linePID = 0

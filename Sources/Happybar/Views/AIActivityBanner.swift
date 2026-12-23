@@ -165,7 +165,9 @@ final class AIActivityMonitor: ObservableObject {
         if let percent = info["used"] as? Double, (0...100).contains(percent),
            let reset = info["reset"] as? Double, reset.isFinite, reset > now, reset <= now + 604_800 {
             quotas = quotas.filter { $0.value.reset > Date() }
-            quotas[key(provider, session)] = (percent, Date(timeIntervalSince1970: reset))
+            let resetDate = Date(timeIntervalSince1970: reset)
+            quotas[key(provider, session)] = (percent, resetDate)
+            QuotaAlerts.check(provider, remaining: 100 - percent, reset: resetDate)
         }
         guard ["start", "tool", "done", "interrupted"].contains(phase) else { return }
         previewTask?.cancel()
@@ -239,7 +241,24 @@ struct AIActivityBanner: View {
     @ObservedObject private var monitor = AIActivityMonitor.shared
     @ObservedObject private var metrics = NotchMetrics.shared
 
+    @ObservedObject private var quota = QuotaState.shared
+
+    private var remaining: Int? {
+        if let percent { return max(0, min(100, 100 - percent)) }
+        return activity.provider == .antigravity ? quota.agyFiveHourRemaining : nil
+    }
+
     var body: some View {
+        Group {
+            banner
+        }.task(id: settings.showAIQuota && activity.provider == .antigravity && percent == nil) {
+            if settings.showAIQuota && activity.provider == .antigravity && percent == nil {
+                await quota.refreshAntigravity()
+            }
+        }
+    }
+
+    @ViewBuilder private var banner: some View {
         let theme = settings.appTheme
         if settings.aiBannerStyle == .slim {
             slimBody(theme: theme)
@@ -310,16 +329,8 @@ struct AIActivityBanner: View {
             }
 
             HStack(spacing: 5) {
-                if settings.showAIQuota, let remaining = percent.map({ 100 - $0 }) {
-                    Text("\(remaining)%")
-                        .font(theme.font(size: 10, weight: .semibold))
-                        .foregroundStyle(barColor(for: remaining))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .help(resetHelp)
-                        .onHover { onQuotaHover($0) }
-                        .onDisappear { onQuotaHover(false) }
+                if settings.showAIQuota, let remaining {
+                    percentQuotaView(remaining: remaining)
                 } else {
                     Circle()
                         .fill(activity.phase == "done" ? (theme.isTerminal ? theme.accentSecondary : Color.green) : theme.accentPrimary)
@@ -344,7 +355,7 @@ struct AIActivityBanner: View {
         if activity.provider == .opencode, let tokens = monitor.tokens5h {
             quotaText(compactTokens(tokens), caption: opencodeCaption,
                       help: opencodeHelp)
-        } else if let remaining = percent.map({ 100 - $0 }) {
+        } else if let remaining {
             percentQuotaView(remaining: remaining)
         } else if activity.provider == .antigravity, let model = monitor.modelName, !model.isEmpty {
             Text(model).font(.caption2).foregroundStyle(.secondary)
@@ -355,29 +366,22 @@ struct AIActivityBanner: View {
         }
     }
 
-    private var percentCaption: String {
-        if activity.provider == .antigravity, let model = monitor.modelName, !model.isEmpty {
-            return model
-        }
-        return "คงเหลือ / 5 ชม."
-    }
-
     private func percentQuotaView(remaining: Int) -> some View {
-        VStack(alignment: .trailing, spacing: 1) {
-            Text("\(remaining)%").font(.caption.bold()).monospacedDigit()
-            Text(percentCaption).font(.caption2).foregroundStyle(.secondary)
-                .lineLimit(1).truncationMode(.tail)
-                .frame(maxWidth: 150, alignment: .trailing)
-            ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(Color.white.opacity(0.15))
-                    .frame(width: 52, height: 4)
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(barColor(for: remaining))
-                    .frame(width: 52 * CGFloat(min(max(remaining, 0), 100)) / 100.0, height: 4)
+        HStack(spacing: 5) {
+            ZStack {
+                Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 2.5)
+                Circle().inset(by: 1.25).trim(from: 0, to: CGFloat(remaining) / 100)
+                    .stroke(barColor(for: remaining), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
             }
-            .frame(width: 52, height: 4)
+            .frame(width: 18, height: 18)
+            VStack(alignment: .leading, spacing: 0) {
+                Text("\(remaining)%").font(.caption.bold()).monospacedDigit()
+                Text("5 ชม.").font(.system(size: 9)).foregroundStyle(.secondary)
+            }
         }
+        .fixedSize()
+        .accessibilityLabel("โควตา 5 ชั่วโมงคงเหลือ \(remaining) เปอร์เซ็นต์")
         .help(resetHelp)
         .onHover { onQuotaHover($0) }
         .onDisappear { onQuotaHover(false) }

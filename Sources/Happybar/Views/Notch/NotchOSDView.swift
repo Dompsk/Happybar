@@ -35,7 +35,8 @@ struct NotchOSDView: View {
         .foregroundStyle(theme.textPrimary)
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(theme.surfaceElevated, in: Capsule())
+        .background(Color.black.opacity(0.78), in: Capsule())
+        .overlay(Capsule().stroke(Color.white.opacity(0.18), lineWidth: 1))
         .allowsHitTesting(false)
     }
 }

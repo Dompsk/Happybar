@@ -118,6 +118,7 @@ final class SettingsManager: ObservableObject {
     @AppStorage("aiActivityEnabled") var aiActivityEnabled = true
     @AppStorage("claudeDesktopActivityEnabled") var claudeDesktopActivityEnabled = true
     @AppStorage("animateAIMascots") var animateAIMascots = true
+    @AppStorage("quotaAlertThreshold") var quotaAlertThreshold = 0
     @AppStorage("showAIQuota") var showAIQuota = true
     @AppStorage("hiddenAIProviders") var hiddenAIProviders = ""
     @AppStorage("aiBannerStyle") var aiBannerStyleRaw: String = AIBannerStyle.compact.rawValue
@@ -143,12 +144,34 @@ final class SettingsManager: ObservableObject {
     // Shortcuts
     @AppStorage("enableGlobalShortcut") var enableGlobalShortcut: Bool = true
 
+    @AppStorage("tabOrder") private var tabOrder = ""
+
+    var orderedTabs: [AppTab] {
+        let saved = tabOrder.split(separator: ",").compactMap { AppTab(rawValue: String($0)) }
+        var seen = Set<AppTab>()
+        return (saved + AppTab.allCases).filter { seen.insert($0).inserted }
+    }
+
+    var visibleTabs: [AppTab] { orderedTabs.filter(isTabVisible) }
+
+    func moveVisibleTab(_ tab: AppTab, to index: Int) {
+        var visible = visibleTabs
+        guard let old = visible.firstIndex(of: tab), visible.indices.contains(index), old != index else { return }
+        visible.remove(at: old)
+        visible.insert(tab, at: index)
+        var reordered = visible.makeIterator()
+        let order = orderedTabs.map { item in
+            isTabVisible(item) ? (reordered.next() ?? item) : item
+        }
+        tabOrder = order.map(\.rawValue).joined(separator: ",")
+    }
+
     // Tab visibility (comma-separated hidden tab raw values)
     @AppStorage("hiddenTabs") var hiddenTabs: String = "" {
         didSet {
             guard hiddenTabs != oldValue else { return }
             if !isTabVisible(TabCoordinator.shared.currentTab) {
-                TabCoordinator.shared.currentTab = AppTab.allCases.first(where: isTabVisible) ?? .youtube
+                TabCoordinator.shared.currentTab = visibleTabs.first ?? .youtube
             }
         }
     }

@@ -25,17 +25,21 @@ struct YouTubeView: View {
 
     private var theme: HappybarTheme { settings.appTheme }
 
+    @AppStorage("mediaShowsRemainingTime") private var showsRemainingTime = false
+
+    private var artworkSize: CGFloat { showCalendar || np.artwork == nil ? 84 : 100 }
+
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
             // Left: Media / YouTube Player
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .top, spacing: showCalendar ? 14 : 10) {
                 // Album art with boringNotch-style ambient glow & scale
                 ZStack {
                     if let img = np.artwork {
                         Image(nsImage: img)
                             .resizable()
                             .scaledToFill()
-                            .frame(width: 84, height: 84)
+                            .frame(width: artworkSize, height: artworkSize)
                             .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 13, style: .continuous)
@@ -47,13 +51,13 @@ struct YouTubeView: View {
                                         if let dom = np.dominantColor {
                                             Circle()
                                                 .fill(dom.opacity(np.isPlaying ? 0.55 : 0.22))
-                                                .frame(width: 92, height: 92)
+                                                .frame(width: artworkSize + 8, height: artworkSize + 8)
                                                 .blur(radius: 22)
                                         }
                                         Image(nsImage: img)
                                             .resizable()
                                             .scaledToFill()
-                                            .frame(width: 84, height: 84)
+                                            .frame(width: artworkSize, height: artworkSize)
                                             .blur(radius: 16)
                                             .opacity(np.isPlaying ? 0.50 : 0.18)
                                             .scaleEffect(1.08)
@@ -67,7 +71,7 @@ struct YouTubeView: View {
                     } else {
                         RoundedRectangle(cornerRadius: 13, style: .continuous)
                             .fill(Color.clear)
-                            .frame(width: 84, height: 84)
+                            .frame(width: artworkSize, height: artworkSize)
                             .overlay(
                                 Image(systemName: "play.circle.fill")
                                     .font(.system(size: 32))
@@ -107,7 +111,6 @@ struct YouTubeView: View {
                                 np.openSourceApp()
                             }
                         }
-                        .help(np.sourceAppName.map { "Open \($0)" } ?? "")
                         Spacer(minLength: 4)
                         if np.hasTrack {
                             AudioVisualizerView(
@@ -161,7 +164,13 @@ struct YouTubeView: View {
                                     .font(.system(size: 9, design: .monospaced))
                                     .foregroundStyle(ctrl.isScrubbing ? theme.accentPrimary : .white.opacity(0.5))
                                 Spacer()
-                                Text(formatTime(np.duration))
+                                Button {
+                                    showsRemainingTime.toggle()
+                                } label: {
+                                    Text(showsRemainingTime ? "−" + formatTime(max(0, np.duration - displayedTime)) : formatTime(np.duration))
+                                }
+                                    .buttonStyle(.plain)
+                                    .help(showsRemainingTime ? "Show total duration" : "Show time remaining")
                                     .font(.system(size: 9, design: .monospaced))
                                     .foregroundStyle(.white.opacity(0.5))
                             }
@@ -169,15 +178,9 @@ struct YouTubeView: View {
                     }
 
                     // Media controls + Skip + Volume + Sleep Timer + Calendar + Mini Player (PiP)
-                    HStack(spacing: 6) {
+                    HStack(spacing: showCalendar ? 6 : 2) {
                         MediaControlButton(systemName: "backward.fill", size: 13) {
                             np.previousTrack()
-                        }
-                        if np.hasTrack && np.duration > 0 {
-                            MediaControlButton(systemName: "gobackward.10", size: 12) {
-                                np.skip(by: -10)
-                            }
-                            .help("Back 10s")
                         }
                         MediaControlButton(
                             systemName: np.isPlaying ? "pause.fill" : "play.fill",
@@ -185,12 +188,6 @@ struct YouTubeView: View {
                             isPrimary: true
                         ) {
                             np.togglePlay()
-                        }
-                        if np.hasTrack && np.duration > 0 {
-                            MediaControlButton(systemName: "goforward.10", size: 12) {
-                                np.skip(by: 10)
-                            }
-                            .help("Forward 10s")
                         }
                         MediaControlButton(systemName: "forward.fill", size: 13) {
                             np.nextTrack()

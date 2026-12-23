@@ -11,7 +11,7 @@ struct TabSelectionView: View {
         let tabHorizontalPadding: CGFloat = compact ? 7 : (theme.usesMonospace ? 6.5 : 8.5)
         let labelFontSize: CGFloat = theme.usesMonospace ? 10.5 : 11
         HStack(spacing: compact ? 2 : (theme.usesMonospace ? 2 : 4)) {
-            ForEach(AppTab.allCases.filter { settings.isTabVisible($0) }) { tab in
+            ForEach(settings.visibleTabs) { tab in
                 let isSelected = coordinator.currentTab == tab
                 Button {
                     SettingsManager.shared.performHaptic(.alignment)

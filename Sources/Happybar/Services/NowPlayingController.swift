@@ -17,7 +17,10 @@ final class NowPlayingController: ObservableObject {
     @Published private(set) var duration: Double = 0
     @Published private(set) var elapsedTime: Double = 0
     @Published var bundleIdentifier: String = ""
-    @Published var sleepTimerRemainingSeconds: Int = 0
+    @Published private var sleepDeadline: Date?
+    var sleepTimerRemainingSeconds: Int {
+        max(0, Int(ceil(sleepDeadline?.timeIntervalSinceNow ?? 0)))
+    }
 
     var isSleepTimerActive: Bool { sleepTimerRemainingSeconds > 0 }
 
@@ -102,6 +105,7 @@ final class NowPlayingController: ObservableObject {
         progressTimer = nil
         sleepTimer?.invalidate()
         sleepTimer = nil
+        sleepDeadline = nil
         restartTask?.cancel()
         restartTask = nil
         flushTask?.cancel()
@@ -518,27 +522,19 @@ final class NowPlayingController: ObservableObject {
         sleepTimer?.invalidate()
         sleepTimer = nil
         SettingsManager.shared.performHaptic(.alignment)
-        guard minutes > 0 else {
-            sleepTimerRemainingSeconds = 0
-            return
-        }
-        sleepTimerRemainingSeconds = minutes * 60
-        let timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+        sleepDeadline = nil
+        guard minutes > 0 else { return }
+        let interval = TimeInterval(minutes) * 60
+        let deadline = Date().addingTimeInterval(interval)
+        sleepDeadline = deadline
+        let timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self else { return }
-                if self.sleepTimerRemainingSeconds <= 1 {
-                    self.sleepTimerRemainingSeconds = 0
-                    self.sleepTimer?.invalidate()
-                    self.sleepTimer = nil
-                    if self.isPlaying {
-                        self.pause()
-                    }
-                } else {
-                    self.sleepTimerRemainingSeconds -= 1
-                }
+                guard let self, self.sleepDeadline == deadline else { return }
+                self.sleepDeadline = nil
+                self.sleepTimer = nil
+                if self.isPlaying { self.pause() }
             }
         }
-        timer.tolerance = 0.25
         sleepTimer = timer
     }
 

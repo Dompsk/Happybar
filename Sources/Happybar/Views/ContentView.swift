@@ -50,7 +50,7 @@ struct ContentView: View {
         guard settings.showAIQuota, let activity = aiActivity.visible else { return false }
         if activity.provider == .opencode, aiActivity.tokens5h != nil { return true }
         if aiActivity.usedPercent != nil { return true }
-        if activity.provider == .antigravity, let model = aiActivity.modelName, !model.isEmpty { return true }
+        if activity.provider == .antigravity { return true }
         return false
     }
 
@@ -72,6 +72,19 @@ struct ContentView: View {
         return osd.event
     }
 
+    private var showsStandaloneVolume: Bool {
+        guard !appState.isExpanded, let event = collapsedOSD else { return false }
+        switch event {
+        case .volume, .brightness: return true
+        default: return false
+        }
+        return true
+    }
+
+    private var collapsedOSDTopPadding: CGFloat {
+        collapsedStatusHeight + (showsStandaloneVolume ? 8 : 0)
+    }
+
     private var collapsedStatusHeight: CGFloat {
         usePillMode ? 32 : max(32, screenNotchHeight)
     }
@@ -84,7 +97,10 @@ struct ContentView: View {
                 // Narrow the panel when the calendar widget is collapsed so the
                 // media area fits snugly; widen enough to fit artwork + controls +
                 // divider + calendar without clipping inside NotchShape ears.
-                return youtubeShowCalendar ? 700 : 460
+                if youtubeShowCalendar { return 700 }
+                let extraTabs = max(0, settings.visibleTabs.count - 4)
+                let bluetoothWidth: CGFloat = settings.showBatteryInHeader && btBattery.primaryDevice != nil ? 48 : 0
+                return 424 + CGFloat(extraTabs) * 26 + bluetoothWidth
             default: return 680
             }
         }
@@ -133,7 +149,10 @@ struct ContentView: View {
             switch coordinator.currentTab {
             case .files: base = 440
             case .clipboard: base = 290
-            case .youtube: base = youtubeShowCalendar ? 176 : 152
+            case .youtube:
+                if youtubeShowCalendar { base = 184 }
+                else if np.artwork != nil { base = 168 }
+                else { base = np.hasTrack && np.duration > 0 ? 164 : 152 }
             default: base = 205
             }
             return base + extraTop
@@ -153,9 +172,9 @@ struct ContentView: View {
                 return usePillMode ? 34 : max(34, screenNotchHeight)
             }
             let topClearance: CGFloat = (hasNotch && !usePillMode) ? max(32, screenNotchHeight) : 22
-            return topClearance + 36
+            return topClearance + 42
         }
-        if collapsedOSD != nil { return collapsedStatusHeight + 28 }
+        if collapsedOSD != nil { return collapsedOSDTopPadding + 28 }
         if appState.isSneakPeekVisible && np.hasTrack {
             return 58
         }
@@ -360,9 +379,9 @@ struct ContentView: View {
                 }
             }
             .frame(width: notchWidth, height: notchHeight, alignment: .top)
-            .background(notchShellBackground)
+            .background { if !showsStandaloneVolume { notchShellBackground } }
             .clipShape(currentShape)
-            .overlay(notchShellBorder)
+            .overlay { if !showsStandaloneVolume { notchShellBorder } }
             .shadow(
                 color: .black.opacity(appState.isExpanded ? 0.30 : 0.22),
                 radius: appState.isExpanded ? 22 : 8,
@@ -415,7 +434,7 @@ struct ContentView: View {
     private var collapsedContent: some View {
         if let event = collapsedOSD {
             NotchOSDView(event: event, theme: theme)
-                .padding(.top, collapsedStatusHeight)
+                .padding(.top, collapsedOSDTopPadding)
                 .transition(.opacity)
         } else if showsAIActivityBanner, let activity = aiActivity.visible, settings.aiBannerStyle == .slim {
             AIActivityBanner(activity: activity, percent: aiActivity.usedPercent,
