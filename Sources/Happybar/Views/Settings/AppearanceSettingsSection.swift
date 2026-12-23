@@ -83,7 +83,7 @@ struct AppearanceSettingsSection: View {
                         Text("Hide tabs you don't use to reduce clutter.")
                             .font(.system(size: 10.5))
                             .foregroundStyle(.secondary)
-                        HStack(spacing: 6) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 82), alignment: .leading)], alignment: .leading, spacing: 6) {
                             ForEach(AppTab.allCases) { tab in
                                 let visible = settings.isTabVisible(tab)
                                 Button {
@@ -121,7 +121,7 @@ struct AppearanceSettingsSection: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Apply glass on tabs")
                             .font(.system(size: 12.5, weight: .medium))
-                        HStack(spacing: 6) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 82), alignment: .leading)], alignment: .leading, spacing: 6) {
                             ForEach(AppTab.allCases) { tab in
                                 let active = settings.isGlassEnabled(for: tab)
                                 Button {

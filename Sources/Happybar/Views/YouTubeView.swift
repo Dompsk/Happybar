@@ -276,7 +276,7 @@ struct YouTubeView: View {
             // Right: boringNotch-style Calendar Widget (collapsible via calendar button in controls)
             if showCalendar {
                 CalendarWidgetView()
-                    .frame(width: 230)
+                    .frame(width: 224)
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }

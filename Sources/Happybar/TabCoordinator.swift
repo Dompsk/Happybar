@@ -10,6 +10,7 @@ enum AppTab: String, CaseIterable, Identifiable {
     case files = "Files"
     case shelf = "Shelf"
     case clipboard = "Clipboard"
+    case quota = "Quota"
     case airdrop = "AirDrop"
 
     var id: String { rawValue }
@@ -20,6 +21,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .shelf: return "tray.and.arrow.down.fill"
         case .clipboard: return "doc.on.clipboard.fill"
         case .files: return "folder.fill"
+        case .quota: return "gauge.medium"
         case .airdrop: return "airplayaudio"
         }
     }

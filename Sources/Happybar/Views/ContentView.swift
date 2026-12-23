@@ -82,8 +82,9 @@ struct ContentView: View {
             case .files: return 740
             case .youtube:
                 // Narrow the panel when the calendar widget is collapsed so the
-                // media area fits snugly; widen again (with the calendar) when shown.
-                return youtubeShowCalendar ? 640 : 500
+                // media area fits snugly; widen enough to fit artwork + controls +
+                // divider + calendar without clipping inside NotchShape ears.
+                return youtubeShowCalendar ? 700 : 460
             default: return 680
             }
         }
@@ -132,7 +133,7 @@ struct ContentView: View {
             switch coordinator.currentTab {
             case .files: base = 440
             case .clipboard: base = 290
-            case .youtube: base = youtubeShowCalendar ? 174 : 158
+            case .youtube: base = youtubeShowCalendar ? 176 : 152
             default: base = 205
             }
             return base + extraTop
@@ -636,6 +637,8 @@ struct ContentView: View {
                     ShelfView()
                 case .clipboard:
                     ClipboardView()
+                case .quota:
+                    QuotaView()
                 case .airdrop:
                     AirDropView()
                 case .files:
