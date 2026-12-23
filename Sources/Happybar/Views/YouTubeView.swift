@@ -26,27 +26,12 @@ struct YouTubeView: View {
     private var theme: HappybarTheme { settings.appTheme }
 
     var body: some View {
-        HStack(spacing: 16) {
+        HStack(alignment: .top, spacing: 14) {
             // Left: Media / YouTube Player
-            HStack(spacing: 14) {
+            HStack(alignment: .top, spacing: 14) {
                 // Album art with boringNotch-style ambient glow & scale
                 ZStack {
                     if let img = np.artwork {
-                        if settings.showAlbumArtGlow {
-                            if let dom = np.dominantColor {
-                                Circle()
-                                    .fill(dom.opacity(np.isPlaying ? 0.55 : 0.22))
-                                    .frame(width: 92, height: 92)
-                                    .blur(radius: 22)
-                            }
-                            Image(nsImage: img)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(width: 84, height: 84)
-                                .blur(radius: 16)
-                                .opacity(np.isPlaying ? 0.50 : 0.18)
-                                .scaleEffect(1.08)
-                        }
                         Image(nsImage: img)
                             .resizable()
                             .scaledToFill()
@@ -56,6 +41,25 @@ struct YouTubeView: View {
                                 RoundedRectangle(cornerRadius: 13, style: .continuous)
                                     .stroke(Color.white.opacity(0.14), lineWidth: 0.8)
                             )
+                            .background {
+                                if settings.showAlbumArtGlow {
+                                    ZStack {
+                                        if let dom = np.dominantColor {
+                                            Circle()
+                                                .fill(dom.opacity(np.isPlaying ? 0.55 : 0.22))
+                                                .frame(width: 92, height: 92)
+                                                .blur(radius: 22)
+                                        }
+                                        Image(nsImage: img)
+                                            .resizable()
+                                            .scaledToFill()
+                                            .frame(width: 84, height: 84)
+                                            .blur(radius: 16)
+                                            .opacity(np.isPlaying ? 0.50 : 0.18)
+                                            .scaleEffect(1.08)
+                                    }
+                                }
+                            }
                             .scaleEffect(np.isPlaying ? (artHover.isHovered ? 1.04 : 1.0) : 0.92)
                             .shadow(color: .black.opacity(0.45), radius: 8, x: 0, y: 4)
                             .animation(.spring(response: 0.35, dampingFraction: 0.75), value: np.isPlaying)
@@ -71,12 +75,13 @@ struct YouTubeView: View {
                             )
                     }
                 }
+                .padding(.top, 0)
                 .onHover { artHover.isHovered = $0 }
                 .onTapGesture {
                     if np.hasTrack { np.togglePlay() }
                 }
 
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .center, spacing: 6) {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 4) {
@@ -117,7 +122,7 @@ struct YouTubeView: View {
                     if np.hasTrack && np.duration > 0 {
                         let displayedTime = ctrl.isScrubbing ? ctrl.scrubTime : np.elapsedTime
                         let barHeight: CGFloat = (ctrl.isScrubbing || ctrl.scrubHover) ? 5.5 : 3.5
-                        VStack(spacing: 3) {
+                        VStack(spacing: 2) {
                             GeometryReader { geo in
                                 let ratio = CGFloat(max(0, min(displayedTime / np.duration, 1)))
                                 ZStack(alignment: .leading) {
@@ -147,7 +152,7 @@ struct YouTubeView: View {
                                         }
                                 )
                             }
-                            .frame(height: 12)
+                            .frame(height: 10)
                             .onHover { ctrl.scrubHover = $0 }
                             .animation(.easeOut(duration: 0.14), value: ctrl.scrubHover || ctrl.isScrubbing)
 
@@ -233,67 +238,6 @@ struct YouTubeView: View {
                             .padding(.vertical, 9)
                         }
 
-                        // Sleep Timer Button
-                        Button {
-                            ctrl.showSleepMenu.toggle()
-                        } label: {
-                            HStack(spacing: 2.5) {
-                                Image(systemName: np.isSleepTimerActive ? "moon.zzz.fill" : "moon.zzz")
-                                    .font(.system(size: 12, weight: .semibold))
-                                if np.isSleepTimerActive {
-                                    Text(formatSleepShort(np.sleepTimerRemainingSeconds))
-                                        .font(.system(size: 9, weight: .semibold, design: .monospaced))
-                                        .lineLimit(1)
-                                        .fixedSize(horizontal: true, vertical: false)
-                                }
-                            }
-                            .foregroundStyle(np.isSleepTimerActive ? theme.accentTertiary : theme.textPrimary.opacity(0.8))
-                            .frame(height: 28)
-                            .padding(.horizontal, np.isSleepTimerActive ? 5 : 4)
-                            .contentShape(Capsule())
-                        }
-                        .buttonStyle(NotchPressButtonStyle())
-                        .help(np.isSleepTimerActive ? "Sleep timer active" : "Sleep timer")
-                        .popover(isPresented: $ctrl.showSleepMenu, arrowEdge: .bottom) {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text("Sleep Timer")
-                                    .font(theme.font(size: 11, weight: .semibold))
-                                    .foregroundStyle(.secondary)
-                                    .padding(.bottom, 2)
-                                ForEach([15, 30, 60], id: \.self) { mins in
-                                    Button {
-                                        np.setSleepTimer(minutes: mins)
-                                        ctrl.showSleepMenu = false
-                                    } label: {
-                                        HStack {
-                                            Text("\(mins) minutes")
-                                                .font(theme.font(size: 12))
-                                            Spacer()
-                                        }
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 4)
-                                        .contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                                if np.isSleepTimerActive {
-                                    Divider()
-                                    Button {
-                                        np.setSleepTimer(minutes: 0)
-                                        ctrl.showSleepMenu = false
-                                    } label: {
-                                        Text("Cancel Timer")
-                                            .font(theme.font(size: 11.5, weight: .medium))
-                                            .foregroundStyle(.red)
-                                            .padding(.horizontal, 8)
-                                            .padding(.vertical, 4)
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                            .padding(10)
-                            .frame(width: 132)
-                        }
 
                         MediaControlButton(
                             systemName: showCalendar ? "calendar" : "calendar.badge.plus",
@@ -316,7 +260,6 @@ struct YouTubeView: View {
                         }
                         .help(miniPlayer.isOpen ? "Close Mini Player" : "Open Mini Player (PiP)")
                     }
-                    .padding(.top, 1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -338,7 +281,8 @@ struct YouTubeView: View {
             }
         }
         .padding(.horizontal, 4)
-        .padding(.vertical, 4)
+        .padding(.top, 0)
+        .padding(.bottom, 6)
     }
 
     private var volumeIconName: String {
@@ -379,7 +323,7 @@ private struct MediaControlButton: View {
             Image(systemName: systemName)
                 .font(.system(size: size, weight: .semibold))
                 .foregroundStyle(isActive ? theme.accentPrimary : theme.textPrimary.opacity(isPrimary ? 1.0 : (state.isHovered ? 1.0 : 0.8)))
-                .frame(width: isPrimary ? 34 : 26, height: isPrimary ? 34 : 26)
+                .frame(width: isPrimary ? 32 : 26, height: isPrimary ? 30 : 26)
                 .background(
                     Circle()
                         .fill(Color.clear)

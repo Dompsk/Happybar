@@ -30,7 +30,6 @@ struct ContentView: View {
     @StateObject private var settings = SettingsManager.shared
     @StateObject private var battery = BatteryMonitor.shared
     @StateObject private var btBattery = BluetoothBatteryMonitor.shared
-    @ObservedObject private var quickTimer = QuickTimerManager.shared
     @ObservedObject private var osd = OSDManager.shared
     @StateObject private var notchMetrics = NotchMetrics.shared
 
@@ -84,7 +83,7 @@ struct ContentView: View {
             case .youtube:
                 // Narrow the panel when the calendar widget is collapsed so the
                 // media area fits snugly; widen again (with the calendar) when shown.
-                return youtubeShowCalendar ? 710 : 500
+                return youtubeShowCalendar ? 640 : 500
             default: return 680
             }
         }
@@ -133,7 +132,7 @@ struct ContentView: View {
             switch coordinator.currentTab {
             case .files: base = 440
             case .clipboard: base = 290
-            case .youtube: base = youtubeShowCalendar ? 192 : 170
+            case .youtube: base = youtubeShowCalendar ? 174 : 158
             default: base = 205
             }
             return base + extraTop
@@ -157,9 +156,9 @@ struct ContentView: View {
         }
         if collapsedOSD != nil { return collapsedStatusHeight + 28 }
         if appState.isSneakPeekVisible && np.hasTrack {
-            return quickTimer.isActive ? 82 : 58
+            return 58
         }
-        return collapsedStatusHeight + (quickTimer.isActive ? 24 : 0)
+        return collapsedStatusHeight
     }
 
     private var topCornerRadius: CGFloat {
@@ -379,7 +378,6 @@ struct ContentView: View {
             .onChange(of: settings.aiActivityEnabled) { aiActivity.applyPreferences() }
             .onChange(of: settings.hiddenAIProviders) { aiActivity.applyPreferences() }
             .animation(notchAnimation, value: collapsedOSD != nil)
-            .animation(notchAnimation, value: quickTimer.isActive)
             .animation(notchAnimation, value: aiActivity.visible != nil)
             .animation(notchAnimation, value: appState.isExpanded)
             .animation(.easeInOut(duration: 0.22), value: isGlassActive)
@@ -547,18 +545,6 @@ struct ContentView: View {
                 .padding(.bottom, 6)
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
-            if quickTimer.isActive && !showsAIActivityBanner && !showsLINENotificationBanner &&
-                !appState.isChargingBannerVisible && !appState.isLowBatteryBannerVisible {
-                Label {
-                    Text(Duration.seconds(quickTimer.remainingSeconds).formatted(.time(pattern: .minuteSecond)))
-                        .monospacedDigit()
-                } icon: {
-                    Image(systemName: quickTimer.state.isPaused ? "pause.circle" : "timer")
-                }
-                .font(theme.font(size: 11, weight: .semibold))
-                .foregroundStyle(theme.textPrimary)
-                .frame(height: 23)
-            }
             }
         }
     }
@@ -566,7 +552,7 @@ struct ContentView: View {
     // MARK: - Expanded State (Hovering / Pinned)
 
     private var expandedContent: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: coordinator.currentTab == .youtube ? 6 : 10) {
             // Header bar with tabs and quick commands (Pin, Settings)
             HStack(spacing: 8) {
                 ViewThatFits(in: .horizontal) {
@@ -579,8 +565,6 @@ struct ContentView: View {
                 Spacer(minLength: 4)
 
                 HStack(spacing: 4) {
-                    QuickTimerButton(timer: quickTimer, theme: theme, isPresented: $hover.showsQuickTimer)
-
                     // Bluetooth / AirPods battery pill (when connected)
                     if settings.showBatteryInHeader, let bt = btBattery.primaryDevice {
                         HStack(spacing: 3) {

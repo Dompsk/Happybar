@@ -78,6 +78,47 @@ struct AppearanceSettingsSection: View {
                     )
                     Divider().opacity(0.35)
                     VStack(alignment: .leading, spacing: 8) {
+                        Text("Visible tabs")
+                            .font(.system(size: 12.5, weight: .medium))
+                        Text("Hide tabs you don't use to reduce clutter.")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
+                        HStack(spacing: 6) {
+                            ForEach(AppTab.allCases) { tab in
+                                let visible = settings.isTabVisible(tab)
+                                Button {
+                                    settings.performHaptic(.alignment)
+                                    settings.setTabVisible(tab, visible: !visible)
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: tab.icon)
+                                            .font(.system(size: 10.5))
+                                        Text(tab.rawValue)
+                                            .font(theme.font(size: 10.5, weight: visible ? .semibold : .regular))
+                                            .lineLimit(1)
+                                    }
+                                    .foregroundStyle(visible ? (theme.isTerminal ? theme.accentPrimary : .white) : .secondary)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 5)
+                                    .background(
+                                        Capsule().fill(visible ? theme.accentPrimary.opacity(0.22) : Color.white.opacity(0.05))
+                                    )
+                                    .overlay(
+                                        Capsule().stroke(
+                                            visible ? theme.accentPrimary.opacity(0.65) : Color.white.opacity(0.10),
+                                            lineWidth: 0.8
+                                        )
+                                    )
+                                    .contentShape(Capsule())
+                                    .opacity(tab == .youtube ? 0.6 : 1.0)
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(tab == .youtube)
+                            }
+                        }
+                    }
+                    Divider().opacity(0.35)
+                    VStack(alignment: .leading, spacing: 8) {
                         Text("Apply glass on tabs")
                             .font(.system(size: 12.5, weight: .medium))
                         HStack(spacing: 6) {

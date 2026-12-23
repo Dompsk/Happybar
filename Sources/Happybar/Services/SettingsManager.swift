@@ -143,6 +143,34 @@ final class SettingsManager: ObservableObject {
     // Shortcuts
     @AppStorage("enableGlobalShortcut") var enableGlobalShortcut: Bool = true
 
+    // Tab visibility (comma-separated hidden tab raw values)
+    @AppStorage("hiddenTabs") var hiddenTabs: String = "" {
+        didSet {
+            guard hiddenTabs != oldValue else { return }
+            if !isTabVisible(TabCoordinator.shared.currentTab) {
+                TabCoordinator.shared.currentTab = AppTab.allCases.first(where: isTabVisible) ?? .youtube
+            }
+        }
+    }
+
+    func isTabVisible(_ tab: AppTab) -> Bool {
+        !hiddenTabs.split(separator: ",").map(String.init).contains(tab.rawValue)
+    }
+
+    func setTabVisible(_ tab: AppTab, visible: Bool) {
+        var hidden = Set(hiddenTabs.split(separator: ",").map(String.init))
+        if visible {
+            hidden.remove(tab.rawValue)
+        } else {
+            hidden.insert(tab.rawValue)
+        }
+        // Always keep at least YouTube visible.
+        if hidden.count >= AppTab.allCases.count {
+            hidden.remove(AppTab.youtube.rawValue)
+        }
+        hiddenTabs = hidden.sorted().joined(separator: ",")
+    }
+
     // Clipboard
     @AppStorage("clipboardTrackingEnabled") var clipboardTrackingEnabled: Bool = true
 
